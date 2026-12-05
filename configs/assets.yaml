@@ -1,0 +1,12 @@
+source: yahoo
+start_date: "2018-01-01"
+interval: "1d"
+
+assets:
+  BTC:
+    name: Bitcoin
+    ticker: "BTC-USD"
+
+  ETH:
+    name: Ethereum
+    ticker: "ETH-USD"
