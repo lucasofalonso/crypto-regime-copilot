@@ -13,7 +13,7 @@ from crypto_regime_copilot.db.schema import create_tables
 from crypto_regime_copilot.features.market import (
     INDICATOR_COLUMNS,
     INDICATOR_VERSION,
-    add_market_metrics,
+    add_market_indicators,
 )
 from crypto_regime_copilot.paths import DATA_RAW_YAHOO_DIR
 
@@ -36,7 +36,7 @@ def main() -> None:
 
         price_records += to_records(data, asset=ticker, snapshot_id=snapshot_id)
         indicator_records += to_records(
-            add_market_metrics(data)[INDICATOR_COLUMNS],
+            add_market_indicators(data)[INDICATOR_COLUMNS],
             asset=ticker,
             indicator_version=INDICATOR_VERSION,
         )

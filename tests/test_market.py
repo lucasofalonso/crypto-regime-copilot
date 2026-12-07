@@ -4,7 +4,7 @@ import pandas as pd
 
 from crypto_regime_copilot.features.market import (
     INDICATOR_COLUMNS,
-    add_market_metrics,
+    add_market_indicators,
     compute_return,
     compute_rolling_drawdown,
     compute_rolling_volatility,
@@ -79,10 +79,10 @@ def make_ohlcv(rows: int) -> pd.DataFrame:
     )
 
 
-def test_add_market_metrics_adds_the_six_columns():
+def test_add_market_indicators_adds_the_six_columns():
     data = make_ohlcv(rows=40)
 
-    result = add_market_metrics(data)
+    result = add_market_indicators(data)
 
     assert list(result.columns) == [
         "close",
@@ -97,17 +97,17 @@ def test_add_market_metrics_adds_the_six_columns():
     assert list(data.columns) == ["close", "volume"]
 
 
-def test_add_market_metrics_adds_exactly_the_documented_indicators():
+def test_add_market_indicators_adds_exactly_the_documented_indicators():
     data = make_ohlcv(rows=40)
 
-    result = add_market_metrics(data)
+    result = add_market_indicators(data)
 
     # The columns stored for INDICATOR_VERSION must be the ones the function adds
     assert list(result.columns.drop(data.columns)) == INDICATOR_COLUMNS
 
 
-def test_add_market_metrics_leading_nans_match_the_windows():
-    result = add_market_metrics(make_ohlcv(rows=40))
+def test_add_market_indicators_leading_nans_match_the_windows():
+    result = add_market_indicators(make_ohlcv(rows=40))
 
     leading_nans = {
         column: int(result[column].isna().sum())
@@ -125,9 +125,9 @@ def test_add_market_metrics_leading_nans_match_the_windows():
     }
 
 
-def test_add_market_metrics_sorts_unsorted_input():
+def test_add_market_indicators_sorts_unsorted_input():
     data = make_ohlcv(rows=40)
 
-    result = add_market_metrics(data.iloc[::-1])
+    result = add_market_indicators(data.iloc[::-1])
 
-    pd.testing.assert_frame_equal(result, add_market_metrics(data))
+    pd.testing.assert_frame_equal(result, add_market_indicators(data))

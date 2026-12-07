@@ -1,7 +1,7 @@
 import pandas as pd
 
 
-# Version of the indicators computed by add_market_metrics. Any change to the
+# Version of the indicators computed by add_market_indicators. Any change to the
 # columns or to how they are computed must become a new version, so that rows
 # already stored in the database keep their meaning.
 INDICATOR_VERSION = "v1"
@@ -85,12 +85,12 @@ def compute_rolling_zscore(volume: pd.Series, window: int) -> pd.Series:
     return (volume - rolling.mean()) / rolling.std()
 
 
-def add_market_metrics(data: pd.DataFrame) -> pd.DataFrame:
+def add_market_indicators(data: pd.DataFrame) -> pd.DataFrame:
     """
-    Add return, volatility, drawdown and volume metrics to daily OHLCV data.
+    Add return, volatility, drawdown and volume indicators to daily OHLCV data.
 
-    The data is sorted by its index in ascending order before the metrics
-    are computed, so the input does not need to be sorted. All metrics are
+    The data is sorted by its index in ascending order before the indicators
+    are computed, so the input does not need to be sorted. All indicators are
     backward-looking, so the first rows of each column are NaN until its
     window is filled.
 
