@@ -1,6 +1,28 @@
 import pandas as pd
 
 
+# Version of the indicators computed by add_market_metrics. Any change to the
+# columns or to how they are computed must become a new version, so that rows
+# already stored in the database keep their meaning.
+INDICATOR_VERSION = "v1"
+
+INDICATOR_COLUMNS = [
+    "return_1d",
+    "return_7d",
+    "return_30d",
+    "volatility_30d",
+    "drawdown_30d",
+    "volume_zscore_30d",
+]
+
+INDICATOR_DESCRIPTION = (
+    "Backward-looking indicators over closed UTC days: 1, 7 and 30-day returns, "
+    "30-day volatility of daily returns, drawdown from the 30-day high "
+    "and 30-day volume z-score."
+)
+
+
+
 def compute_return(close: pd.Series, periods: int) -> pd.Series:
     """
     Compute the retrospective return of a price series.

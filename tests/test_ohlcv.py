@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from crypto_regime_copilot.data.ohlcv import normalize_ohlcv, validate_ohlcv
+from crypto_regime_copilot.data.ohlcv import drop_partial_day, normalize_ohlcv, validate_ohlcv
 
 
 def make_raw_ohlcv() -> pd.DataFrame:
@@ -120,3 +120,26 @@ def test_validate_rejects_missing_day():
 
     with pytest.raises(ValueError, match="exactly one row per day"):
         validate_ohlcv(data)
+
+
+def test_drop_partial_day_drops_the_collection_day():
+    # make_ohlcv() covers 2024-01-01 to 2024-01-05
+    result = drop_partial_day(make_ohlcv(), "20240105T142153341799Z")
+
+    assert result.index[-1] == pd.Timestamp("2024-01-04", tz="UTC")
+    assert len(result) == 4
+
+
+def test_drop_partial_day_keeps_the_previous_day_right_after_midnight():
+    # Collected 30 seconds into 2024-01-05: the 2024-01-04 candle had already closed
+    result = drop_partial_day(make_ohlcv(), "20240105T000030000000Z")
+
+    assert result.index[-1] == pd.Timestamp("2024-01-04", tz="UTC")
+
+
+def test_drop_partial_day_keeps_all_rows_of_an_earlier_period():
+    data = make_ohlcv()
+
+    result = drop_partial_day(data, "20240110T120000000000Z")
+
+    pd.testing.assert_frame_equal(result, data)

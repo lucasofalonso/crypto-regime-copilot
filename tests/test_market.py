@@ -3,6 +3,7 @@ import math
 import pandas as pd
 
 from crypto_regime_copilot.features.market import (
+    INDICATOR_COLUMNS,
     add_market_metrics,
     compute_return,
     compute_rolling_drawdown,
@@ -94,6 +95,15 @@ def test_add_market_metrics_adds_the_six_columns():
         "volume_zscore_30d",
     ]
     assert list(data.columns) == ["close", "volume"]
+
+
+def test_add_market_metrics_adds_exactly_the_documented_indicators():
+    data = make_ohlcv(rows=40)
+
+    result = add_market_metrics(data)
+
+    # The columns stored for INDICATOR_VERSION must be the ones the function adds
+    assert list(result.columns.drop(data.columns)) == INDICATOR_COLUMNS
 
 
 def test_add_market_metrics_leading_nans_match_the_windows():

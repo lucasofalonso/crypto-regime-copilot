@@ -65,3 +65,23 @@ def validate_ohlcv(data: pd.DataFrame) -> None:
         raise ValueError("Index does not have exactly one row per day in ascending order")
 
     print(f"OHLCV data is valid: {len(data)} rows from {data.index[0].date()} to {data.index[-1].date()}")
+
+
+def drop_partial_day(data: pd.DataFrame, snapshot_id: str) -> pd.DataFrame:
+    """
+    Drop the rows of days that had not closed when the snapshot was taken.
+
+    The snapshot id starts with its UTC collection date (YYYYMMDD), and a
+    daily candle is complete only for the days before that date.
+
+    Args:
+        data: Daily OHLCV data indexed by a UTC DatetimeIndex.
+        snapshot_id: Id of the snapshot the data comes from, such as
+            "20261205T142153341799Z".
+
+    Returns:
+        The rows dated before the day the snapshot was taken.
+    """
+    collection_day = pd.Timestamp(snapshot_id[:8], tz="UTC")
+
+    return data[data.index < collection_day]

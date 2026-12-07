@@ -14,3 +14,9 @@ wheels/
 .ruff_cache/
 .ipynb_checkpoints/
 .env
+
+# Downloaded data (recreated by scripts/ingest_data.py)
+data/
+
+# Exploratory notebooks stay local
+notebooks/experiments/
