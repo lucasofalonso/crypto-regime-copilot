@@ -3,13 +3,13 @@ from sqlalchemy import (
     ARRAY,
     BigInteger,
     Column,
+    Computed,
     Date,
     DateTime,
     Double,
     Engine,
     ForeignKey,
-    Identity,
-    Integer,
+    Index,
     MetaData,
     PrimaryKeyConstraint,
     Table,
@@ -17,8 +17,17 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import TSVECTOR
 
-EMBEDDING_DIMENSION = 384  # all-MiniLM-L6-v2
+# Vectors from different models are not comparable, so each chunk records
+# the model that embedded it
+EMBEDDING_MODEL = "all-MiniLM-L6-v2"
+EMBEDDING_DIMENSION = 384
+
+# Text search configuration: English stop words and stemming. The tsvector
+# indexes the same text that is embedded: note name, section title and text.
+TEXT_SEARCH_CONFIG = "english"
+SEARCH_DOCUMENT = "split_part(chunk_id, ':', 1) || ' ' || section || ' ' || \"text\""
 
 metadata = MetaData()
 
@@ -68,11 +77,27 @@ indicators = Table(
 kb_chunks = Table(
     "kb_chunks",
     metadata,
-    Column("id", Integer, Identity(), primary_key=True),
+    Column("chunk_id", Text, primary_key=True),
     Column("source", Text, nullable=False),
-    Column("title", Text, nullable=False),
+    Column("category", Text, nullable=False),
+    Column("indicator", Text),
+    Column("section", Text, nullable=False),
+    Column("status", Text),
+    # NULL for planned indicators and concept notes; a foreign key accepts NULL
+    Column("indicator_version", Text, ForeignKey("indicator_versions.indicator_version")),
     Column("text", Text, nullable=False),
+    Column("content_hash", Text, nullable=False),
+    Column("embedding_model", Text, nullable=False),
     Column("embedding", Vector(EMBEDDING_DIMENSION), nullable=False),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    # Postgres computes the lexemes whenever a row is written; the column cannot be set
+    Column(
+        "search_vector",
+        TSVECTOR,
+        Computed(f"to_tsvector('{TEXT_SEARCH_CONFIG}', {SEARCH_DOCUMENT})", persisted=True),
+        nullable=False,
+    ),
+    Index("kb_chunks_search_vector_idx", "search_vector", postgresql_using="gin"),
 )
 
 

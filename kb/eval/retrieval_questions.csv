@@ -1,0 +1,17 @@
+question,expected_chunk_id
+What does drawdown_30d mean and how does it differ from maximum drawdown?,drawdown_30d:pitfalls
+Why is volatility_30d empty for the first 30 days of each asset?,volatility_30d:how-it-is-computed-in-this-project
+How do I convert a daily crypto volatility into an annual figure?,annualization:crypto-square-root-of-365
+What is the VIX and how can crypto volatility be compared with it?,annualization:equities-square-root-of-252-and-the-vix
+What does a volume z-score of +3 tell me about the market?,volume_zscore_30d:how-to-read-it-in-crypto
+Why can the volume z-score never go above about 5?,volume_zscore_30d:pitfalls
+Why does the data end on the day before the collection?,conventions:closed-utc-days
+What is the difference between growth and return in the course convention?,growth_Xd:what-it-measures
+Can I use the future growth columns as model features?,growth_Xd:pitfalls
+How is the maximum drawdown used to evaluate a trading strategy?,max_drawdown:how-it-is-computed-in-this-project
+Why are consecutive 7-day returns so strongly correlated?,return_7d:pitfalls
+How is the daily return computed from closing prices?,return_1d:how-it-is-computed-in-this-project
+The price rose over the month but is well below its recent high: how can both be true?,return_30d:how-to-read-it-in-crypto
+What happens to stored indicators when the formula of an indicator changes?,conventions:indicator-versions
+Where should the value of an indicator on a given date come from?,conventions:where-values-come-from
+What is the RSI and how is it computed?,

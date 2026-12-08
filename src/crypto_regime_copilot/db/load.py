@@ -2,10 +2,10 @@ import pandas as pd
 
 from typing import Any
 
-from sqlalchemy import Connection
+from sqlalchemy import Connection, delete, func, literal_column, tuple_
 from sqlalchemy.dialects.postgresql import insert
 
-from crypto_regime_copilot.db.schema import indicator_versions, indicators, prices
+from crypto_regime_copilot.db.schema import indicator_versions, indicators, kb_chunks, prices
 from crypto_regime_copilot.features.market import (
     INDICATOR_COLUMNS,
     INDICATOR_DESCRIPTION,
@@ -13,6 +13,21 @@ from crypto_regime_copilot.features.market import (
 )
 
 PRICE_COLUMNS = ["open", "high", "low", "close", "volume", "snapshot_id"]
+
+# Columns of kb_chunks rewritten by a reload; chunk_id is the key and
+# updated_at is set by the database
+KB_CHUNK_COLUMNS = [
+    "source",
+    "category",
+    "indicator",
+    "section",
+    "status",
+    "indicator_version",
+    "text",
+    "content_hash",
+    "embedding_model",
+    "embedding",
+]
 
 
 def to_records(data: pd.DataFrame, **constants: str) -> list[dict[str, Any]]:
@@ -97,3 +112,63 @@ def upsert_indicators(connection: Connection, records: list[dict[str, Any]]) -> 
     )
 
     connection.execute(statement, records)
+
+
+def upsert_kb_chunks(connection: Connection, records: list[dict[str, Any]]) -> tuple[int, int]:
+    """
+    Insert knowledge base chunks, updating only the stored chunks that changed.
+
+    A stored chunk is rewritten only if one of its columns differs from the
+    new record; the embedding is compared through content_hash. Unchanged
+    chunks are left as they are, so their updated_at keeps the time of their
+    last real change.
+
+    Args:
+        connection: Connection inside the transaction of the load.
+        records: Chunks built by embed_chunks.
+
+    Returns:
+        The number of inserted chunks and the number of updated chunks.
+    """
+    compared = [column for column in KB_CHUNK_COLUMNS if column != "embedding"]
+
+    statement = insert(kb_chunks)
+    statement = statement.on_conflict_do_update(
+        index_elements=["chunk_id"],
+        set_={
+            **{column: statement.excluded[column] for column in KB_CHUNK_COLUMNS},
+            "updated_at": func.now(),
+        },
+        where=tuple_(*[kb_chunks.c[column] for column in compared]).is_distinct_from(
+            tuple_(*[statement.excluded[column] for column in compared])
+        ),
+    )
+    # xmax is 0 for a row version created by an insert and not 0 for one
+    # created by an update; rows skipped by the WHERE are not returned
+    statement = statement.returning(literal_column("xmax = 0").label("inserted"))
+
+    inserted = [row.inserted for row in connection.execute(statement, records)]
+
+    return sum(inserted), len(inserted) - sum(inserted)
+
+
+def prune_kb_chunks(connection: Connection, chunk_ids: list[str]) -> int:
+    """
+    Delete the stored chunks whose notes or sections no longer exist.
+
+    Args:
+        connection: Connection inside the transaction of the load.
+        chunk_ids: The chunk ids of the current knowledge base.
+
+    Returns:
+        The number of deleted chunks.
+
+    Raises:
+        ValueError: If chunk_ids is empty, which would delete every chunk.
+    """
+    if not chunk_ids:
+        raise ValueError("No current chunk ids: refusing to delete every chunk")
+
+    result = connection.execute(delete(kb_chunks).where(kb_chunks.c.chunk_id.not_in(chunk_ids)))
+
+    return result.rowcount
