@@ -2,9 +2,10 @@
 
 A copilot for reading the market regime of Bitcoin and Ethereum. The long-term goal is to combine market indicators with a knowledge base to describe what the market is doing.
 
-This repository currently holds two foundations, both stored in PostgreSQL:
+This repository currently holds two foundations, both stored in PostgreSQL, and a first way of answering questions with them:
 - **Market data.** Daily prices from Yahoo Finance and the backward-looking indicators computed from them.
 - **Knowledge base.** Notes that explain each indicator and the project's conventions, split into chunks and embedded for semantic search.
+- **Retrieval-augmented answers.** An LLM answers a question about an asset with the notes that explain the indicators and the values of those indicators, citing both.
 
 ## Table of contents
 
@@ -15,6 +16,7 @@ This repository currently holds two foundations, both stored in PostgreSQL:
 - [Database](#database)
 - [Indicators (v1)](#indicators-v1)
 - [Knowledge base](#knowledge-base)
+- [Retrieval-augmented answers](#retrieval-augmented-answers)
 - [Limitations](#limitations)
 - [Next steps](#next-steps)
 - [Project structure](#project-structure)
@@ -49,13 +51,15 @@ Everything is prepared and validated before anything is written. If validation f
 ## Setup
 
 ```bash
-cp .env.example .env    # then set POSTGRES_PASSWORD
+cp .env.example .env    # then set POSTGRES_PASSWORD, OPENAI_API_KEY and LLM_MODEL
 uv sync
 docker compose up -d
 docker compose ps       # wait until the service is "healthy"
 ```
 
 PostgreSQL is exposed on host port `5433`. You can change this with `POSTGRES_PORT` in `.env`.
+
+`OPENAI_API_KEY` and `LLM_MODEL` (for example `gpt-5.4-mini`) are only needed for the retrieval-augmented answers.
 
 > **Note:** the credentials in `.env` are applied only when the database volume is first created. Changing them later requires recreating the volume with `docker compose down -v`, which deletes the stored data.
 
@@ -147,6 +151,44 @@ All methods find the expected chunk in the top 5. Vector search usually finds th
 
 **Decision:** vector search is the default, because the hybrid search runs two queries for no measured gain. The other two methods stay in the code so that the comparison can be repeated as the knowledge base grows.
 
+## Retrieval-augmented answers
+
+`RAGPgVector` (`src/crypto_regime_copilot/rag/`) answers a question about one asset with two sources in the same prompt:
+- **What the indicators mean:** the 5 chunks closest to the question, from `vector_search`. Planned indicators are not filtered out: their chunks are labeled `planned - not computed yet by this project`, so the LLM can explain them without giving a value.
+- **What the indicators are worth:** the asset's latest row of `indicators` (or the latest up to a given date), from `get_latest_indicators` (`src/crypto_regime_copilot/market/queries.py`).
+
+```python
+from crypto_regime_copilot.db.engine import get_engine
+from crypto_regime_copilot.rag.base import get_llm_client
+from crypto_regime_copilot.rag.pgvector import RAGPgVector
+
+rag = RAGPgVector(get_engine(), llm_client=get_llm_client())
+result = rag.rag("How is BTC doing right now in terms of drawdown and volatility?", "BTC-USD")
+print(result["answer"])
+```
+
+`rag()` returns the answer with what produced it: the retrieved `chunk_ids`, the date of the values, the full prompt, the token usage and the cost in US dollars.
+
+**The numbers are formatted in code, not by the LLM.** Fractions become percentages with 2 decimals, `volatility_30d` is marked as daily and not annualized, and `NULL` becomes `not available (window warm-up)`. The LLM only copies them.
+
+**Rules for the LLM** (`INSTRUCTIONS` in `rag/base.py`):
+- answer only from the context, and say so when the answer is not there;
+- cite the `chunk_id` in square brackets after every statement taken from the knowledge base;
+- never give a value for a planned indicator;
+- take every number from the indicator values, with its date, and never estimate or calculate new ones;
+- treat the values as valid only for their date, and never replace a missing value with another indicator;
+- end with a note that the answer is not investment advice.
+
+Part of an answer, for BTC on 2026-12-08:
+
+> For BTC on 2026-12-08, the 30-day drawdown is -37.12%, which means the price is well below its recent 30-day high and fits a deep recent decline rather than a near-high/uptrend state. [drawdown_30d:how-to-read-it-in-crypto] [drawdown_30d:pitfalls]
+>
+> Its 30-day volatility is 4.03% daily, not annualized. High volatility alongside negative returns and a deep drawdown is the typical profile of a stressed market. [volatility_30d:how-to-read-it-in-crypto]
+
+With `gpt-5.4-mini`, the four test questions used between 1,000 and 1,150 input tokens and cost between US$ 0.0013 and US$ 0.0020 each.
+
+The pipeline is fixed: every question retrieves both sources, even a purely conceptual one, and the asset is passed explicitly. Deciding what to retrieve is left to an agent.
+
 ## Limitations
 
 - **Only closed UTC days.** Yahoo Finance daily candles follow the UTC day. The candle of the collection day is still open, so it is dropped. Data collected on 2026-12-07 therefore ends on 2026-12-06.
@@ -154,11 +196,13 @@ All methods find the expected chunk in the top 5. Vector search usually finds th
 - **Single source.** All prices come from Yahoo Finance, through [yfinance](https://github.com/ranaroussi/yfinance), with no cross-check against another source.
 - **Small, optimistic evaluation.** The 15 questions were written by the author of the notes, knowing their wording. They are enough to compare methods, not to estimate how well real questions will be answered.
 - **No relevance threshold.** Searches always return k chunks, even for questions outside the knowledge base. In the evaluation, the out-of-scope question had a top similarity of 0.31, against at least 0.43 for the others, but 15 questions are too few to set a cut-off.
+- **Answers are not evaluated automatically.** The rules for the LLM were checked by hand on a few questions. Nothing measures yet whether citations exist in the context or whether every number comes from the indicator values.
+- **One question, one asset, no memory.** Each call answers a single question about one asset, with no conversation history.
 
 ## Next steps
 
 - **Daily scheduling.** Run ingestion and load shortly after the UTC day closes, around 00:05 UTC. This could use cron, or an ingestion service in Docker Compose.
-- **Retrieval-augmented answers.** Answer questions about the market with the indicator values from the database and the chunks returned by `vector_search`, citing their sources.
+- **Agent.** Turn the search and the indicator query into tools, so that an LLM decides what to retrieve, which asset a question is about and when to ask back, with a conversation history.
 
 ## Project structure
 
@@ -171,7 +215,9 @@ src/crypto_regime_copilot/
 ├── data/                  OHLCV normalization, validation, partial-day cut
 ├── features/              indicators and their version
 ├── db/                    engine, schema and load functions
-└── kb/                    notes, embeddings, search and evaluation
+├── kb/                    notes, embeddings, search and evaluation
+├── market/                queries on the market tables
+└── rag/                   RAG pipeline, context formatting and LLM rules
 notebooks/stages/          notebooks for each pipeline stage
 tests/                     pytest suite
 docker-compose.yml         PostgreSQL + pgvector
