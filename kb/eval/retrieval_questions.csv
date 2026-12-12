@@ -14,4 +14,13 @@ How is the daily return computed from closing prices?,return_1d:how-it-is-comput
 The price rose over the month but is well below its recent high: how can both be true?,return_30d:how-to-read-it-in-crypto
 What happens to stored indicators when the formula of an indicator changes?,conventions:indicator-versions
 Where should the value of an indicator on a given date come from?,conventions:where-values-come-from
-What is the RSI and how is it computed?,
+What is the RSI and how is it computed?,rsi_14:how-it-is-computed-in-this-project
+What is the MACD and how is it computed?,
+Does the model use the 90-day max drawdown?,max_drawdown:how-it-is-computed-in-this-project
+Is a P(up) of 0.6 the same as a 60% chance of going up?,regime_model_limitations:how-to-read-p-up
+Why should the model be compared with a simple momentum rule?,regime_model_limitations:why-a-baseline-is-always-needed
+When does the strategy buy and when does it sell?,backtest_strategy:rules-of-the-strategy
+Why are CAGR and Sharpe measured on a single amount instead of weekly deposits?,backtest_strategy:weekly-deposits-and-single-amount
+Does a high RSI mean that the price must fall soon?,rsi_14:pitfalls
+What is the difference between momentum and mean reversion?,momentum_rules:momentum-and-mean-reversion
+Which is worse for a buying rule: low precision or low recall?,regime_model_limitations:precision-recall-and-the-base-rate

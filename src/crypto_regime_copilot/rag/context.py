@@ -8,6 +8,12 @@ PERCENT_INDICATORS = {"return_1d", "return_7d", "return_30d", "volatility_30d", 
 # Without this note, a daily volatility could be compared with annual figures such as the VIX
 INDICATOR_NOTES = {"volatility_30d": " (daily, not annualized)"}
 
+# Statuses without a stored value, spelled out: a sentence is harder for the LLM to ignore than a field
+STATUS_TEXTS = {
+    "planned": "planned - not computed yet by this project",
+    "model_feature": "model_feature - computed for the regime model, not stored: no value available",
+}
+
 WARM_UP_TEXT = "not available (window warm-up)"
 NO_VALUES_TEXT = "No indicator values for this asset and date."
 
@@ -34,15 +40,13 @@ def format_chunk(chunk: dict[str, Any]) -> str:
     """
     Format a retrieved chunk under a header with its citable chunk_id and status.
 
-    A planned status is spelled out: a sentence is harder for the LLM to
-    ignore than a field. Concept notes have no status and get only the id.
+    Statuses without a stored value are spelled out (STATUS_TEXTS). Concept
+    notes have no status and get only the id.
     """
     if chunk["status"] is None:
         header = f"[{chunk['chunk_id']}]"
-    elif chunk["status"] == "planned":
-        header = f"[{chunk['chunk_id']}] (status: planned - not computed yet by this project)"
     else:
-        header = f"[{chunk['chunk_id']}] (status: {chunk['status']})"
+        header = f"[{chunk['chunk_id']}] (status: {STATUS_TEXTS.get(chunk['status'], chunk['status'])})"
     return f"{header}\n{chunk['text']}"
 
 

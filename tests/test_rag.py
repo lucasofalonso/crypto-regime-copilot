@@ -71,11 +71,13 @@ def test_format_indicator_turns_null_into_warm_up():
     assert format_indicator("return_30d", None) == WARM_UP_TEXT
 
 
-def test_format_chunk_spells_out_planned_status():
+def test_format_chunk_spells_out_statuses_without_a_value():
     implemented, planned, concept = (format_chunk(chunk) for chunk in CHUNKS)
 
     assert implemented.startswith("[drawdown_30d:pitfalls] (status: implemented)\n")
     assert planned.startswith("[max_drawdown:what-it-measures] (status: planned - not computed yet by this project)\n")
+    model_feature = format_chunk({"chunk_id": "growth_Xd:pitfalls", "status": "model_feature", "text": "Growth text."})
+    assert model_feature.startswith("[growth_Xd:pitfalls] (status: model_feature - computed for the regime model, not stored: no value available)\n")
     # Concept notes have no status: only the id
     assert concept.startswith("[conventions:closed-utc-days]\n")
 

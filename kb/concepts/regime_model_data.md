@@ -5,7 +5,7 @@ topic: regime_model_data
 
 ## What the model predicts
 
-The target, regime_future_7d, says whether the next 7 days of an asset are a down, neutral or up week. It cuts the future 7-day return at two values, the tertiles of the train period, computed separately for BTC and ETH because ETH moves more. By construction each regime holds one third of the train days of each asset. The cut-offs are then frozen: recomputing them later would use future information and would change what "up" means. An "up" week is therefore a return above a fixed cut-off, not any positive return.
+The target, regime_future_7d, says whether the next 7 days of an asset are a down, neutral or up week. It cuts the future 7-day return at two values, the tertiles of the train period, computed separately for BTC and ETH because ETH moves more. By construction each regime holds one third of the train days of each asset. The cut-offs are then frozen: recomputing them later would use future information and would change what "up" means. The lower cut-off works as a floor and the upper one as a ceiling: below the floor the week is down, above the ceiling it is up, and in between it is neutral. A small gain is therefore a neutral week, not an up week.
 
 ## Train, validation and test periods
 

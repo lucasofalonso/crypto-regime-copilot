@@ -13,7 +13,7 @@ Every indicator uses only the current day and earlier days, so its value is know
 
 ## Indicator versions
 
-Indicators are stored under an indicator_version, such as v1, and each version is registered with its list of columns and a description. A registered version is immutable: any change to the columns or to how an indicator is computed must become a new version, so that rows already stored keep their meaning. Indicators documented with status planned are not part of any version yet and have no stored values.
+Indicators are stored under an indicator_version, such as v1, and each version is registered with its list of columns and a description. A registered version is immutable: any change to the columns or to how an indicator is computed must become a new version, so that rows already stored keep their meaning. Indicators documented with status planned are not computed yet, and those with status model_feature are computed only for the regime model. Neither belongs to an indicator version or has stored values.
 
 ## Where values come from
 

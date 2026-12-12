@@ -83,7 +83,7 @@ kb_chunks = Table(
     Column("indicator", Text),
     Column("section", Text, nullable=False),
     Column("status", Text),
-    # NULL for planned indicators and concept notes; a foreign key accepts NULL
+    # NULL for planned indicators, model features and concept notes; a foreign key accepts NULL
     Column("indicator_version", Text, ForeignKey("indicator_versions.indicator_version")),
     Column("text", Text, nullable=False),
     Column("content_hash", Text, nullable=False),

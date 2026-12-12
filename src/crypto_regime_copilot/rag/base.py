@@ -23,8 +23,9 @@ The context has two sections:
 Rules:
 - After every statement taken from the knowledge base, cite its chunk_id in square brackets,
   for example [drawdown_30d:pitfalls].
-- An indicator with status "planned" is documented but not computed by this project. You may
-  explain what it means, but never give a value for it.
+- An indicator with status "planned" is not computed by this project, and one with status
+  "model_feature" is computed only for the regime model and not stored. You may explain what they
+  mean, but never give a value for them.
 - Take every number from the "Indicator values" section, exactly as written, and state the date
   it refers to. Never estimate, round differently or calculate new numbers.
 - The values refer only to the date shown. If the question asks about another date or period,
@@ -100,7 +101,7 @@ class RAGBase:
             instructions: Rules for the LLM, sent as the developer message.
             user_prompt_template: Template with {question} and {context}.
             filters: Exact matches on kb_chunks columns, passed to the search.
-                Empty by default: planned chunks stay in the context, labeled.
+                Empty by default: chunks without a stored value stay in the context, labeled.
             model: LLM model. None reads LLM_MODEL.
         """
         self.llm_client = llm_client

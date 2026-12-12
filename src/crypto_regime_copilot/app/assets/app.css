@@ -1,0 +1,105 @@
+/* Palette: Sanzo Wada, A Dictionary of Color Combinations, no. 339: Violet Blue,
+   Light Glaucous Blue, Ochraceous Salmon, English Red. Same colors as theme.py. */
+:root {
+  --bg: #F7F3EB;
+  --surface: #FFFFFF;
+  --text: #2D2538;
+  --text-muted: #6F6675;
+  --border: #E4DCD2;
+
+  --primary: #4D366B;
+  --secondary: #B3D4DB;
+  --accent: #D99E73;
+  --accent-strong: #DE4500;
+  --danger: #A43B22;
+  --warning-text: #76512D;
+
+  /* Soft tints, for backgrounds only (dark text on top) */
+  --primary-soft: #ECE6F3;
+  --secondary-soft: #E6F1F3;
+  --accent-soft: #F6E6D9;
+  --danger-soft: #F4E0DA;
+
+  --serif: Georgia, "Times New Roman", serif;
+}
+
+/* Page */
+html, body, .gradio-container { background: var(--bg) !important; color: var(--text); }
+footer { display: none !important; }
+.gradio-container :is(button, input, textarea, [role="tab"], [role="option"], a, summary):focus-visible {
+  outline: 3px solid var(--primary) !important;
+  outline-offset: 2px !important;
+}
+
+/* Header */
+.app-header { display: flex; align-items: center; gap: 24px; padding: 16px 28px; border-radius: 18px; background: var(--primary); }
+.app-header svg { flex: 0 0 auto; width: 112px; }
+.app-header h1 { margin: 0; font-family: var(--serif); font-size: 30px; line-height: 1.15; color: var(--bg) !important; }
+.app-header .subtitle { margin: 4px 0 8px; line-height: 1.4; color: var(--secondary) !important; }
+.app-header .badge {
+  display: inline-block; font-size: .8rem; padding: 4px 11px; border-radius: 999px;
+  color: var(--bg) !important; border: 1px solid rgba(247, 243, 235, .45);
+}
+@media (max-width: 760px) {
+  .app-header { padding: 18px 20px; }
+  .app-header svg { display: none; }
+  .app-header h1 { font-size: 24px; }
+}
+
+/* Controls */
+#controls { align-items: flex-end !important; }
+#controls .form { border-radius: 16px !important; }
+#controls .timebox { min-width: 0; }
+#controls .timebox input { min-width: 0; width: 100%; }
+#analyze-btn { border-radius: 12px !important; }
+
+/* Chat */
+#chatbot { border-radius: 18px !important; border: 1px solid var(--border) !important; background: var(--surface) !important; }
+#chatbot .user.message { background: var(--primary) !important; border-color: var(--primary) !important; }
+#chatbot .user.message * { color: #fff !important; }
+#chatbot [data-testid="bot"] { background: var(--bg) !important; border-color: var(--border) !important; color: var(--text) !important; }
+#chatbot [data-testid="bot"] h3 { font-family: var(--serif); color: var(--primary); }
+.welcome { text-align: center; padding: 18px 10px; }
+.welcome h2 { margin: 0 0 6px; font-family: var(--serif); font-size: 1.45rem; color: var(--primary); }
+.welcome p { color: var(--text-muted); margin: 0 auto; max-width: 520px; }
+
+/* Composer and example questions */
+#composer { border-radius: 16px !important; border: 1px solid var(--border) !important; background: var(--surface) !important; padding: 6px !important; }
+#composer textarea { background: var(--surface) !important; color: var(--text) !important; }
+#send-btn, #clear-btn { border-radius: 12px !important; }
+#clear-btn { background: var(--surface) !important; border: 1px solid var(--border) !important; color: var(--primary) !important; }
+#chips { gap: 6px !important; flex-wrap: wrap !important; }
+button.chip {
+  flex: 0 0 auto !important; min-width: 0 !important; width: auto !important;
+  border-radius: 999px !important; padding: 5px 12px !important; font-size: .8rem !important; font-weight: 500 !important;
+  background: var(--secondary-soft) !important; color: var(--text) !important;
+  border: 1px solid var(--secondary) !important; box-shadow: none !important;
+}
+button.chip:hover { background: var(--secondary) !important; }
+
+/* Side panel */
+#side, .sidebar.right { background: var(--bg) !important; }
+.sidebar.right { border-left: 1px solid var(--border) !important; }
+#side button[role="tab"] { font-weight: 600 !important; color: var(--text-muted) !important; }
+#side button[role="tab"][aria-selected="true"] { color: var(--primary) !important; border-color: var(--primary) !important; }
+
+.panel { display: flex; flex-direction: column; gap: 12px; font-size: .88rem; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.query {
+  margin: 10px 0; padding: 8px 10px; border-radius: 10px; background: var(--secondary-soft); overflow-wrap: anywhere;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: .76rem; line-height: 1.45;
+}
+.fields { display: grid; grid-template-columns: fit-content(80%) minmax(48px, 1fr); gap: 4px 14px; margin: 0; }
+.fields dt { color: var(--text-muted); overflow-wrap: anywhere; }
+.fields dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.card details { margin-top: 10px; }
+.card summary { cursor: pointer; font-size: .78rem; color: var(--primary); }
+.card pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .72rem; margin: 8px 0 0; }
+.pill { font-size: .72rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.pill.info { background: var(--secondary-soft); color: var(--text); }
+.pill.exclude { background: var(--danger-soft); color: var(--danger); }
+.alert { margin: 4px 0 8px; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--warning-text); font-size: .85rem; border-left: 3px solid var(--accent-strong); }
+.empty { margin-top: 4px; text-align: center; padding: 32px 16px; border: 1px dashed var(--border); border-radius: 16px; background: var(--surface); }
+.empty h3 { margin: 0 0 6px; font-family: var(--serif); color: var(--primary); }
+.empty p { color: var(--text-muted); margin: 0; }

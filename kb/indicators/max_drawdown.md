@@ -1,7 +1,9 @@
 ---
 indicator: max_drawdown
-status: planned
+status: model_feature
 indicator_version:
+feature_version: v2
+model_features: [max_drawdown_90d]
 window: whole period
 unit: fraction, from just above -1 to 0 (-0.80 = worst fall of 80% from a peak)
 ---
@@ -13,7 +15,7 @@ The worst fall from a peak to a later trough over a whole period: the largest lo
 
 ## How it is computed in this project
 
-It has two uses, and neither is stored in the database. The backtest reports `max_drawdown = min(equity / equity.cummax() - 1)` for each strategy's equity curve over the evaluated period, next to CAGR and the Sharpe ratio (`backtest/metrics.py`). `cummax` is the running maximum, so a peak is never forgotten. The regime model also uses a rolling version as a daily feature, max_drawdown_90d: the worst fall from a running peak inside the last 90 closes (`features/model.py`, feature version v2).
+It is used to evaluate a trading strategy and as a feature of the model, and neither value is in the indicators table. For a strategy, the backtest reports `max_drawdown = min(equity / equity.cummax() - 1)`, the worst fall of its capital from a previous peak, next to CAGR and the Sharpe ratio (`backtest/metrics.py`). `cummax` is the running maximum, so a peak is never forgotten. The regime model also uses a rolling version as a daily feature, max_drawdown_90d: the worst fall from a running peak inside the last 90 closes (`compute_rolling_max_drawdown` in `features/model.py`, feature version v2). Unlike the number for a whole period, it changes every day, and a fall older than 90 days leaves the window.
 
 ## How to read it in crypto
 

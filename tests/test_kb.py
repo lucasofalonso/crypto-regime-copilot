@@ -7,6 +7,7 @@ import pytest
 from crypto_regime_copilot.db.load import prune_kb_chunks
 
 from crypto_regime_copilot.features.market import INDICATOR_COLUMNS, INDICATOR_VERSION
+from crypto_regime_copilot.features.model import BASE_FEATURES, FEATURE_VERSION
 from crypto_regime_copilot.kb.embeddings import content_hash, embed_chunks, embedding_text
 from crypto_regime_copilot.kb.evaluation import QUESTIONS_PATH, evaluate
 from crypto_regime_copilot.kb.search import reciprocal_rank_fusion
@@ -144,7 +145,7 @@ def test_indicator_front_matter_matches_the_code():
 
     for name, front_matter in notes.items():
         assert front_matter["indicator"] == name
-        assert front_matter["status"] in {"implemented", "planned"}
+        assert front_matter["status"] in {"implemented", "model_feature", "planned"}
 
         if front_matter["status"] == "implemented":
             # A note can only claim to be implemented for an indicator the code computes
@@ -153,6 +154,12 @@ def test_indicator_front_matter_matches_the_code():
         else:
             assert name not in INDICATOR_COLUMNS
             assert front_matter["indicator_version"] is None
+
+        if front_matter["status"] == "model_feature":
+            # A note can only claim features that the model really has
+            assert front_matter["feature_version"] == FEATURE_VERSION
+            assert front_matter["model_features"]
+            assert set(front_matter["model_features"]) <= set(BASE_FEATURES)
 
 
 def test_every_computed_indicator_has_a_note():
