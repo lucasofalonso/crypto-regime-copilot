@@ -15,6 +15,7 @@ dependencies = [
     "pyarrow>=26.0.0",
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0.3",
+    "scikit-learn>=1.9.1",
     "sentence-transformers>=6.3.0",
     "sqlalchemy>=2.1.10",
     "torch>=2.15.0",
@@ -30,8 +31,13 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "hmmlearn>=0.3.3",
     "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
+    "nbformat>=5.11.1",
+    "plotly>=7.2.0",
     "pytest>=9.1.1",
+    "umap-learn>=0.6.0",
 ]
 
 # CPU-only PyTorch: the default Linux wheel ships CUDA libraries that this

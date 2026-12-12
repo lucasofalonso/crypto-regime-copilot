@@ -6,6 +6,7 @@ This repository currently holds two foundations, both stored in PostgreSQL, and 
 - **Market data.** Daily prices from Yahoo Finance and the backward-looking indicators computed from them.
 - **Knowledge base.** Notes that explain each indicator and the project's conventions, split into chunks and embedded for semantic search.
 - **Retrieval-augmented answers.** An LLM answers a question about an asset with the notes that explain the indicators and the values of those indicators, citing both.
+- **Regime model and backtest.** A classifier estimates the chance of an "up" week, and a backtest measures whether a strategy that follows it beats buying without ever selling, after fees.
 
 ## Table of contents
 
@@ -17,6 +18,7 @@ This repository currently holds two foundations, both stored in PostgreSQL, and 
 - [Indicators (v1)](#indicators-v1)
 - [Knowledge base](#knowledge-base)
 - [Retrieval-augmented answers](#retrieval-augmented-answers)
+- [Regime model and backtest](#regime-model-and-backtest)
 - [Limitations](#limitations)
 - [Next steps](#next-steps)
 - [Project structure](#project-structure)
@@ -114,13 +116,13 @@ The notes in `kb/` explain what the indicators mean, so that answers about the m
 
 ```
 kb/indicators/   one note per indicator, implemented (v1) or planned
-kb/concepts/     conventions (closed UTC days, warm-up NULLs, versions) and annualization
+kb/concepts/     conventions (closed UTC days, warm-up NULLs, versions), annualization and the data of the regime model
 kb/eval/         questions for the retrieval evaluation
 ```
 
 Each indicator note has YAML front matter (indicator, status, version, window, unit) and the same four sections: *What it measures*, *How it is computed in this project*, *How to read it in crypto* and *Pitfalls*. Tests check that the front matter matches the code and that every computed indicator has a note.
 
-**Chunks.** Each `##` section of a note is one chunk, with the id `<note>:<section slug>`, for example `drawdown_30d:pitfalls`. The ids do not depend on the order of the sections, so inserting a section does not change the others. The 40 current chunks have at most 166 tokens, below the 256-token limit of the model.
+**Chunks.** Each `##` section of a note is one chunk, with the id `<note>:<section slug>`, for example `drawdown_30d:pitfalls`. The ids do not depend on the order of the sections, so inserting a section does not change the others. The 45 current chunks have at most 192 tokens, below the 256-token limit of the model.
 
 **Embeddings.** [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), 384 dimensions, normalized. The text embedded is the chunk preceded by a header with the note and section names (`drawdown_30d — Pitfalls`), which places each chunk within its subject. Each row records the model that embedded it, because vectors from different models are not comparable.
 
@@ -189,6 +191,96 @@ With `gpt-5.4-mini`, the four test questions used between 1,000 and 1,150 input 
 
 The pipeline is fixed: every question retrieves both sources, even a purely conceptual one, and the asset is passed explicitly. Deciding what to retrieve is left to an agent.
 
+## Regime model and backtest
+
+Two separate things are built here:
+- **The model** answers "will the next 7 days be an *up* week?". Its output is P(up), a number between 0 and 1.
+- **The strategy** answers "what do I do with my money, given that answer?". It decides when to hold the asset and when to stay in cash.
+
+They are measured apart, because a strategy can make money with a weak model. The notebook `notebooks/stages/06_model_backtest.ipynb` tells the full story with plots.
+
+**In short:** the model has a small edge on BTC and almost none on ETH. In the test period, the strategy ended with a profit while buying every week without selling lost money, but a simple momentum rule did better on ETH.
+
+### Target and split
+
+**Target.** The return of the next 7 days is cut into three regimes: down, neutral and up. The two cut-offs split the train days of each asset into three equal parts, and are then frozen. An "up" week is a gain above 3.5% for BTC and above 5.5% for ETH.
+
+**Split.** Fixed dates, shared by both assets and never shuffled. Each period is a different market.
+- **Train** (2018-07-19 to 2022-12-24): full bull and bear markets.
+- **Validation** (2023): mostly a recovery.
+- **Test** (2024-01-01 to 2026-12-01): an uptrend followed by a downtrend.
+
+**Days left out.** The 7 days before each boundary are removed, because their outcome happens inside the next period. The first 199 days of each asset are dropped, because the 200-day moving average does not exist yet.
+
+### Features (v2)
+
+All features look only at the past. They are computed in memory and are not stored in the database.
+
+| Feature | Description |
+|---|---|
+| `growth_1d`, `growth_7d`, `growth_30d`, `growth_90d`, `growth_180d` | close divided by the close that many days before |
+| `volatility_7d`, `volatility_30d`, `volatility_90d` | standard deviation of the daily returns |
+| `volatility_ratio_7d_30d` | recent volatility compared with the monthly one |
+| `drawdown_30d` | distance from the 30-day high |
+| `max_drawdown_90d` | worst fall from a peak inside the last 90 days |
+| `close_to_sma50`, `close_to_sma200` | distance from the 50-day and 200-day moving averages |
+| `rsi_14` | relative strength index: recent gains compared with recent losses |
+| `volume_zscore_30d`, `ln_volume_change_7d` | how unusual the volume is, and its change in a week |
+| `other_growth_7d`, `is_eth` | growth of the other asset on the same day, and which asset it is |
+| `win14_*`, `win30_*` (12 features) | shape of the last 14 and 30 days: `skew`, `kurt`, `autocorr1`, `up_fraction` (days that closed up), `trend_slope` and `trend_r2` (how steep and how straight the trend is) |
+| `pred1` to `pred4` | the manual rules below, as 0 or 1 |
+| `weekday`, `month` | calendar, one-hot encoded |
+
+### Market states
+
+Before predicting, two unsupervised methods describe the train days, without seeing the target:
+- **PCA** shows that the days differ mainly in trend, and then in volatility.
+- **KMeans** on these two directions finds two states: **bull** (an uptrend) and **non-bull** (a downtrend or a sideways market).
+
+In the train, an "up" week came more often after a bull day. In the 2023 validation, the two states were followed by "up" weeks equally often. The states make trend and momentum good candidates to test. They are not an input of the models.
+
+### Models
+
+The candidates go from simple rules to a more flexible model:
+- **Manual rules.** The price is above its level 30 days ago (pred1), the same and BTC too (pred2), the price is above its 200-day moving average (pred3), and the RSI is above 60, a threshold chosen on the train (pred4).
+- **Multiclass logistic regression.** Predicts down, neutral or up.
+- **Binary logistic regression.** Predicts "up" against the rest, with all the features.
+- **Random forest.** Same target and features as the binary model.
+
+**Metric.** Models are compared by the AUC: how often an "up" day gets a higher score than another day. 0.5 is a coin flip and 1 is perfect. The F1 of "up" is not enough, because buying every day, with no model, gets the best value.
+
+**Tuning.** More freedom improves the train but, after a point, hurts the validation. The effect is much stronger in the random forest, which memorizes the train:
+
+![AUC of each setting on the train and on the validation](docs/images/tuning.png)
+
+**Result.** The binary logistic regression is the chosen model. On the validation it has the best mean AUC of the two assets (0.57), and also the best precision and macro-F1. In the test, its AUC is 0.56 on BTC and 0.51 on ETH.
+
+### Strategy
+
+1. Every 7 days, 100 dollars enter the portfolio of each asset.
+2. At the close of each day, if P(up) is at least 0.5, all the cash buys the asset.
+3. If P(up) is below 0.5, everything is sold and waits in cash, together with the new deposits.
+4. Each purchase or sale costs 0.1%.
+
+The baseline is DCA (dollar-cost averaging): the same deposits, buying at once and never selling.
+
+In the 2023 validation, the model's strategy made a profit, but less than DCA. In the test, it ended 15% above the deposits on BTC and 18% above on ETH, while DCA ended 21% and 36% below:
+
+![Portfolio value in the test period](docs/images/portfolio_test.png)
+
+CAGR, Sharpe ratio and max drawdown follow the same signals in the test with a single amount from the first day, because new deposits would look like returns. Without new deposits, DCA becomes buy-and-hold.
+
+| Test | CAGR, BTC | CAGR, ETH | Sharpe, BTC | Sharpe, ETH | Max drawdown, BTC | Max drawdown, ETH |
+|---|---|---|---|---|---|---|
+| **Binary model** | **+21%** | +7% | **0.77** | 0.36 | **−27%** | −43% |
+| pred1 (momentum) | +7% | **+32%** | 0.37 | **0.84** | −36% | **−42%** |
+| Buy-and-hold | +11% | −11% | 0.45 | 0.16 | −53% | −68% |
+
+**Reading.**
+- In the test, staying in cash during the downtrends protected the deposits. In the 2023 recovery, the strategy earned less than DCA.
+- On ETH, the simple momentum rule does better than the model.
+- **Luck is not ruled out.** When the model's signal is moved to other dates, about 8% of the moved signals do as well as the real one.
+
 ## Limitations
 
 - **Only closed UTC days.** Yahoo Finance daily candles follow the UTC day. The candle of the collection day is still open, so it is dropped. Data collected on 2026-12-07 therefore ends on 2026-12-06.
@@ -198,9 +290,15 @@ The pipeline is fixed: every question retrieves both sources, even a purely conc
 - **No relevance threshold.** Searches always return k chunks, even for questions outside the knowledge base. In the evaluation, the out-of-scope question had a top similarity of 0.31, against at least 0.43 for the others, but 15 questions are too few to set a cut-off.
 - **Answers are not evaluated automatically.** The rules for the LLM were checked by hand on a few questions. Nothing measures yet whether citations exist in the context or whether every number comes from the indicator values.
 - **One question, one asset, no memory.** Each call answers a single question about one asset, with no conversation history.
+- **Weak signal.** Daily prices and volumes say little about the next week, and more flexible models did no better on average. News, macroeconomic and on-chain data are not used.
+- **Few markets.** The history starts in 2018, and the test covers about three years. This is too little to trust small differences between strategies.
+- **The test is not a clean one.** It was opened more than once during the exploration, before the weekly deposits were designed. Only new data can confirm the results.
+- **Simplified trading.** Trades are assumed to happen at the closing price that generates the signal. Taxes and slippage are not included, and the Sharpe ratio subtracts no risk-free rate.
+- **Model features are not stored.** The v2 features are computed in memory from the prices, so the assistant cannot report them and the knowledge base still marks growth_Xd and max_drawdown as planned.
 
 ## Next steps
 
+- **Experiment tracking.** Log the training runs and register the chosen model with MLflow, and predict the regime of the latest day.
 - **Daily scheduling.** Run ingestion and load shortly after the UTC day closes, around 00:05 UTC. This could use cron, or an ingestion service in Docker Compose.
 - **Agent.** Turn the search and the indicator query into tools, so that an LLM decides what to retrieve, which asset a question is about and when to ask back, with a conversation history.
 
@@ -213,11 +311,14 @@ scripts/                   ingest_data.py, load_db.py, build_kb.py, evaluate_ret
 src/crypto_regime_copilot/
 ├── ingestion/             Yahoo Finance client
 ├── data/                  OHLCV normalization, validation, partial-day cut
-├── features/              indicators and their version
+├── features/              indicators (v1, stored) and model features (v2)
 ├── db/                    engine, schema and load functions
 ├── kb/                    notes, embeddings, search and evaluation
 ├── market/                queries on the market tables
+├── models/                dataset (target, split), market states, rules, classifiers, evaluation
+├── backtest/              strategy, weekly deposits and metrics
 └── rag/                   RAG pipeline, context formatting and LLM rules
+docs/images/               plots used in this README
 notebooks/stages/          notebooks for each pipeline stage
 tests/                     pytest suite
 docker-compose.yml         PostgreSQL + pgvector
