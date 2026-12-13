@@ -233,6 +233,8 @@ def get_prediction(context: AgentContext, asset: str, as_of: str | None) -> dict
         "model": f"models:/{MODEL_NAME}@{prediction['model_alias']} (version {prediction['model_version']})",
         "model_alias": prediction["model_alias"],
         "model_version": prediction["model_version"],
+        # Shown so that anyone can check that the model existed on the analysis date
+        "model_labels_known_until": prediction["labels_known_until"],
         "evaluation": summarize_evaluation(context, asset, as_of_used),
         "caveat": P_UP_CAVEAT,
     }

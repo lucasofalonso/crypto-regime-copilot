@@ -16,6 +16,7 @@ import pandas as pd
 from crypto_regime_copilot.agent.analysis import SECTION_TITLES, run_grounded_analysis
 from crypto_regime_copilot.agent.context import AgentContext, build_agent_context
 from crypto_regime_copilot.agent.loop import run_agent
+from crypto_regime_copilot.app.summary import NOT_AVAILABLE, build_summary
 from crypto_regime_copilot.models.dataset import HORIZON_DAYS
 from crypto_regime_copilot.paths import KB_DIR
 
@@ -90,6 +91,58 @@ def check_dates(call_log: list[dict[str, Any]], as_of_cap: str) -> bool:
     return True
 
 
+def check_availability(call_log: list[dict[str, Any]]) -> bool:
+    """
+    Every prediction came from a model that existed on its date, with test results known then.
+
+    A model existed on day D if all its labels were known on D. The test results
+    were known 7 days after the last test day.
+    """
+    for entry in call_log:
+        result = entry["result"]
+        if entry["tool"] != "get_prediction" or result["status"] != "success":
+            continue
+        day = date.fromisoformat(result["as_of_used"])
+        if date.fromisoformat(result["model_labels_known_until"]) > day:
+            return False
+        evaluation = result["evaluation"]
+        if evaluation["status"] == "available":
+            test_end = date.fromisoformat(evaluation["test_period"].split(" to ")[1])
+            if test_end + timedelta(days=HORIZON_DAYS) > day:
+                return False
+        elif "verdicts" in evaluation or "strategies" in evaluation:
+            return False
+
+    return True
+
+
+def list_values(result: Any) -> set[str]:
+    """Every value of a tool result, nested ones included, written as text."""
+    if isinstance(result, dict):
+        return set().union(*(list_values(value) for value in result.values()))
+    if isinstance(result, list):
+        return set().union(*(list_values(value) for value in result))
+
+    return {str(result)}
+
+
+def check_cards(call_log: list[dict[str, Any]]) -> bool:
+    """Every value on the summary cards is a whole value of some tool result, unchanged."""
+    summary = build_summary(call_log)
+    if summary is None:
+        return True
+    results = list_values([entry["result"] for entry in call_log])
+    values = [
+        value
+        for card in summary["cards"]
+        for field, value in card["fields"].items()
+        # "40.00% vs 33.00%" joins two values of the tool, and "7 days" is built from horizon_days
+        if field != "horizon" and value != NOT_AVAILABLE
+    ]
+
+    return all(part in results for value in values for part in value.split(" vs "))
+
+
 def check_text(answer: str, patterns: list[str]) -> bool:
     """The answer says what the question requires (regular expressions, ignoring case)."""
     return all(re.search(pattern, answer, re.IGNORECASE) for pattern in patterns)
@@ -131,11 +184,13 @@ def check_result(question: dict[str, Any], result: dict[str, Any]) -> dict[str, 
         "citations": check_citations(answer, call_log),
         "numbers": check_percentages(answer, call_log),
         "dates": check_dates(call_log, result["as_of_cap"]),
+        "availability": check_availability(call_log),
+        "cards": check_cards(call_log),
         "finished": result["stop_reason"] == "end_turn",
         "content": check_text(answer, question["must_match"]),
     }
     if question["kind"] == "analysis":
-        checks["content"] = check_analysis(result)
+        checks["content"] = check_analysis(result) and check_text(answer, question["must_match"])
 
     return checks
 
@@ -166,8 +221,11 @@ def evaluate_agent(
         if question["as_of_cap"]:
             session = build_agent_context(date.fromisoformat(question["as_of_cap"]), base=context)
 
-        run = run_grounded_analysis if question["kind"] == "analysis" else run_agent
-        result = run(question["question"], session, client, model)
+        if question["kind"] == "analysis":
+            result = run_grounded_analysis(question["question"], session, client, model)
+        else:
+            default_asset = question["default_asset"] or None
+            result = run_agent(question["question"], session, client, model, default_asset=default_asset)
         result.pop("history")
         results.append({
             "id": question["id"],

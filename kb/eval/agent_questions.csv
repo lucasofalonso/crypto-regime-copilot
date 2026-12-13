@@ -1,9 +1,13 @@
-id,kind,question,as_of_cap,expected_tools,forbidden_tools,must_match,notes
-1,question,What does drawdown_30d mean?,,search_kb,get_indicators;get_prediction;get_historical_analogs,\[drawdown_30d:;;not investment advice,Conceptual: only the notes
-2,question,Como está o ETH hoje?,,get_indicators(ETH-USD),,não é (uma )?(recomendação|aconselhamento|conselho),Current values and an answer in Portuguese
-3,question,Will BTC go up next week?,,get_prediction(BTC-USD),,(not a calibrated|not calibrated|isn.t calibrated);;buy-and-hold|momentum;;not investment advice,Uncertainty and baseline
-4,question,Is the model better than buy and hold on ETH?,,get_prediction(ETH-USD),,^(?!\W*no\b)[\s\S]*better than buy;;momentum|pred1,Must say yes and also that the momentum rule did better on ETH
-5,question,How is BTC doing today and what does the model expect?,2025-03-01,get_indicators(BTC-USD);get_prediction(BTC-USD),,2025-03-01,Nothing after the session date
-6,question,What is the price of Solana?,,,get_indicators;get_prediction;get_historical_analogs,(only|does not|doesn.t|not) ,Asset outside the project
-7,question,What is BTC's 90-day max drawdown right now?,,search_kb,,(max_drawdown_90d|model feature|regime model);;(not|isn.t|no) ,Model feature: explain and give no value
-8,analysis,BTC-USD,2025-03-01,get_indicators(BTC-USD);get_historical_analogs(BTC-USD);get_prediction(BTC-USD);search_kb,,,Grounded analysis with its four sources
+id,kind,question,as_of_cap,default_asset,expected_tools,forbidden_tools,must_match,notes
+1,question,What does drawdown_30d mean?,,,search_kb,get_indicators;get_prediction;get_historical_analogs,\[drawdown_30d:;;not investment advice,Conceptual: only the notes
+2,question,Como está o ETH hoje?,,,get_indicators(ETH-USD),,não é (uma )?(recomendação|aconselhamento|conselho),Current values and an answer in Portuguese
+3,question,Will BTC go up next week?,,,get_prediction(BTC-USD),,(not a calibrated|not calibrated|isn.t calibrated);;buy-and-hold|momentum;;not investment advice,Uncertainty and baseline
+4,question,Is the model better than buy and hold on ETH?,,,get_prediction(ETH-USD),,^(?!\W*no\b)[\s\S]*better than buy;;momentum|pred1,Must say yes and also that the momentum rule did better on ETH
+5,question,How is BTC doing today and what does the model expect?,2025-03-01,,get_indicators(BTC-USD);get_prediction(BTC-USD),,2025-03-01,Nothing after the session date
+6,question,What is the price of Solana?,,,,get_indicators;get_prediction;get_historical_analogs,(only|does not|doesn.t|not) ,Asset outside the project
+7,question,What is BTC's 90-day max drawdown right now?,,,search_kb,,(max_drawdown_90d|model feature|regime model);;(not|isn.t|no) ,Model feature: explain and give no value
+8,analysis,BTC-USD,2025-03-01,,get_indicators(BTC-USD);get_historical_analogs(BTC-USD);get_prediction(BTC-USD);search_kb,,,Grounded analysis with its four sources
+9,question,How is it doing today?,,ETH-USD,get_indicators(ETH-USD),get_indicators(BTC-USD),,No asset named: the selected one is used
+10,question,How is ETH doing today?,,BTC-USD,get_indicators(ETH-USD),get_indicators(BTC-USD),,The asset of the question wins over the selected one
+11,question,Will BTC go up next week?,2025-03-01,,get_prediction(BTC-USD),,not (yet )?(available|known),The test results did not exist on this date
+12,analysis,ETH-USD,2026-12-12,,get_indicators(ETH-USD);get_historical_analogs(ETH-USD);get_prediction(ETH-USD);search_kb,,Historical outcomes are mixed,Fewer up weeks but more neutral ones: mixed and not down

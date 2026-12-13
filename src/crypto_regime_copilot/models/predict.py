@@ -96,7 +96,7 @@ def predict_latest(
     Returns:
         asset, date, period and available. If available: p_up, signal (1 to
         hold, 0 for cash), threshold, up_cutoff (weekly return above which a
-        week is "up"), model_alias and model_version. If not:
+        week is "up"), model_alias, model_version and labels_known_until. If not:
         needs_labels_until, the date from which the earliest model can be used.
         None if there is no row up to as_of or its features are still in the
         warm-up.
@@ -136,4 +136,5 @@ def predict_latest(
         "up_cutoff": metadata["tertiles"][asset][1],
         "model_alias": alias,
         "model_version": metadata["model_version"],
+        "labels_known_until": metadata["labels_known_until"],
     }

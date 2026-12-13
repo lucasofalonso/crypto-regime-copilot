@@ -12,6 +12,8 @@ from crypto_regime_copilot.agent.analogs import PROFILE_COLUMNS, compute_analogs
 from crypto_regime_copilot.agent.analysis import DISCLAIMER, run_grounded_analysis
 from crypto_regime_copilot.agent.context import cap_date
 from crypto_regime_copilot.agent.evaluation import (
+    check_availability,
+    check_cards,
     check_citations,
     check_dates,
     check_percentages,
@@ -365,6 +367,51 @@ def test_evaluation_checks_catch_each_kind_of_mistake():
     assert check_dates(call_log, "2025-03-01")
     assert not check_dates(call_log, "2025-02-28")
     assert not check_dates([{"result": {"last_analog": "2025-02-25"}}], "2025-03-01")
+
+
+def prediction_entry(day, labels_known_until, evaluation):
+    result = {
+        "status": "success",
+        "asset": "BTC-USD",
+        "date": day,
+        "as_of_used": day,
+        "p_up": "0.582",
+        "signal": "hold",
+        "horizon_days": 7,
+        "model_alias": "evaluated",
+        "model_version": "7",
+        "model_labels_known_until": labels_known_until,
+        "evaluation": evaluation,
+    }
+    return {"tool": "get_prediction", "arguments": {"asset": "BTC-USD", "as_of": day}, "result": result}
+
+
+HIDDEN = {"status": "not_available_on_date", "message": "The test results end on 2026-12-05."}
+KNOWN = {"status": "available", "test_period": "2024-01-01 to 2026-12-05", "verdicts": {}}
+
+
+@pytest.mark.parametrize(
+    "day, labels_known_until, evaluation, valid",
+    [
+        ("2025-03-01", "2023-12-31", HIDDEN, True),
+        ("2025-03-01", "2026-12-12", HIDDEN, False),  # the model did not exist yet
+        ("2025-03-01", "2023-12-31", KNOWN, False),  # the test results did not exist yet
+        ("2026-12-12", "2026-12-12", KNOWN, True),
+        ("2026-12-12", "2026-12-12", {"status": "not_available_on_date", "verdicts": {}}, False),
+    ],
+)
+def test_availability_check_catches_models_and_results_from_the_future(day, labels_known_until, evaluation, valid):
+    assert check_availability([prediction_entry(day, labels_known_until, evaluation)]) is valid
+
+
+def test_cards_check_compares_the_cards_with_the_tool_results(monkeypatch):
+    entry = prediction_entry("2025-03-01", "2023-12-31", HIDDEN)
+    assert check_cards([entry])
+
+    # A card that rounds 0.582 to 0.58 shows a number that no tool wrote
+    rounded = {"asset": "BTC-USD", "date": "2025-03-01", "cards": [{"fields": {"P(up)": "0.58"}}]}
+    monkeypatch.setattr("crypto_regime_copilot.agent.evaluation.build_summary", lambda call_log: rounded)
+    assert not check_cards([entry])
 
 
 def test_evaluation_questions_use_tools_that_exist():
