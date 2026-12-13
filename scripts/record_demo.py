@@ -45,7 +45,7 @@ def main() -> None:
     entries = []
     for as_of in [backend.last_date, PAST_DATE.isoformat()]:
         for question in backend.examples:
-            entries.append(record("question", question, partial(backend.ask, question, as_of, None)))
+            entries.append(record("question", question, partial(backend.ask, question, as_of, None, ASSETS[0])))
         for asset in ASSETS:
             for language in LANGUAGES:
                 run = partial(backend.analyze, asset, language, as_of)

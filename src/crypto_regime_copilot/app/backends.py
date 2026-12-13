@@ -24,7 +24,7 @@ EXAMPLE_IDS = ["1", "2", "3", "4", "5"]
 
 ASSETS = ["BTC-USD", "ETH-USD"]
 # Name on the screen and name sent to the LLM
-LANGUAGES = {"Português": "Brazilian Portuguese", "English": "English"}
+LANGUAGES = {"English": "English", "Português": "Brazilian Portuguese"}
 
 
 def get_example_questions() -> list[str]:
@@ -52,8 +52,9 @@ class LiveBackend:
     def _build_session(self, as_of: str) -> AgentContext:
         return build_agent_context(date.fromisoformat(as_of), base=self.base_context)
 
-    def ask(self, question: str, as_of: str, history: list[Any] | None) -> dict[str, Any]:
-        return run_agent(question, self.get_session(as_of), self.client, self.model, history=history)
+    def ask(self, question: str, as_of: str, history: list[Any] | None, asset: str = ASSETS[0]) -> dict[str, Any]:
+        session = self.get_session(as_of)
+        return run_agent(question, session, self.client, self.model, history=history, default_asset=asset)
 
     def analyze(self, asset: str, language: str, as_of: str) -> dict[str, Any]:
         return run_grounded_analysis(
@@ -71,8 +72,8 @@ class RecordedBackend:
         self.last_date = self.dates[0]
         self.examples = list(dict.fromkeys(e["question"] for e in entries if e["kind"] == "question"))
 
-    def ask(self, question: str, as_of: str, history: list[Any] | None) -> dict[str, Any]:
-        # A recorded answer has no history: each question stands alone
+    def ask(self, question: str, as_of: str, history: list[Any] | None, asset: str = ASSETS[0]) -> dict[str, Any]:
+        # A recorded answer has no history, and was recorded with the first asset as the default
         return {**self.answers[as_of, question], "history": None}
 
     def analyze(self, asset: str, language: str, as_of: str) -> dict[str, Any]:

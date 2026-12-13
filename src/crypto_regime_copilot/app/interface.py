@@ -37,9 +37,20 @@ HEADER = """
 </div>
 """
 
-DEMO_BANNER = (
-    '<div class="alert"><b>Demo mode.</b> These are real answers of the agent, recorded earlier. Click a question or '
-    "ask for a grounded analysis. To write your own questions, set OPENAI_API_KEY and start the app again.</div>"
+MODE_BANNERS = {
+    "demo": (
+        '<div class="mode demo"><b>Recorded demo.</b> These are real answers of the agent, recorded earlier. Click a '
+        "question or ask for a grounded analysis. To write your own questions, set OPENAI_API_KEY and start the app "
+        "again.</div>"
+    ),
+    "live": (
+        '<div class="mode live"><b>Live agent.</b> Each answer is written now by the LLM, with the tools reading the '
+        "database and the registered models.</div>"
+    ),
+}
+
+CANDLE_NOTE = (
+    "Daily candles close at 00:00 UTC; today's candle is still open, so the latest available candle is yesterday's."
 )
 
 WELCOME = """
@@ -118,18 +129,18 @@ def build_interface(backend: LiveBackend | RecordedBackend) -> gr.Blocks:
     """
     is_demo = isinstance(backend, RecordedBackend)
 
-    def ask(question: str, as_of: str, chat: list, history: list | None) -> Iterator[tuple]:
+    def ask(question: str, as_of: str, asset: str, chat: list, history: list | None) -> Iterator[tuple]:
         if not question.strip():
             yield chat, history, gr.skip(), ""
             return
-        yield from run_turn(question, lambda: backend.ask(question, as_of, history), chat, history)
+        yield from run_turn(question, lambda: backend.ask(question, as_of, history, asset), chat, history)
 
     def analyze(asset: str, language: str, as_of: str) -> Iterator[tuple]:
         # An analysis has its own rules, so it starts a new conversation
         yield from run_turn(name_analysis(asset, language), lambda: backend.analyze(asset, language, as_of), [], None)
 
     def change_date(as_of: str) -> tuple:
-        """Go to another "today": the conversation is cleared, because it may mention a later date."""
+        """Go to another analysis date: the conversation is cleared, because it may mention a later date."""
         try:
             as_of = min(date.fromisoformat(as_of).isoformat(), backend.last_date)
         except (TypeError, ValueError):
@@ -139,8 +150,7 @@ def build_interface(backend: LiveBackend | RecordedBackend) -> gr.Blocks:
     with gr.Blocks(title="Crypto Regime Copilot", fill_width=True) as page:
         history = gr.State(None)
         gr.HTML(HEADER, padding=False)
-        if is_demo:
-            gr.HTML(DEMO_BANNER, padding=False)
+        gr.HTML(MODE_BANNERS["demo" if is_demo else "live"], padding=False)
 
         with gr.Sidebar(position="right", open=True, width=470, elem_id="side"), gr.Tabs():
             with gr.Tab("How the answer was built"):
@@ -158,19 +168,23 @@ def build_interface(backend: LiveBackend | RecordedBackend) -> gr.Blocks:
 
         with gr.Row(elem_id="controls", equal_height=True):
             if is_demo:
-                as_of = gr.Dropdown(backend.dates, value=backend.last_date, label="Today is", min_width=140)
+                as_of = gr.Dropdown(backend.dates, value=backend.last_date, label="Analysis date", min_width=140)
             else:
                 as_of = gr.DateTime(
-                    backend.last_date, include_time=False, type="string", label="Today is", min_width=140
+                    backend.last_date, include_time=False, type="string", label="Analysis date", min_width=140
                 )
             asset = gr.Dropdown(ASSETS, value=ASSETS[0], label="Asset", min_width=120)
-            language = gr.Dropdown(list(LANGUAGES), value="Português", label="Language", min_width=120)
+            language = gr.Dropdown(list(LANGUAGES), value="English", label="Language", min_width=120)
             analyze_button = gr.Button("Grounded analysis", variant="primary", elem_id="analyze-btn", min_width=160)
+        gr.HTML(
+            f'<p class="dates-note">Latest available candle: <b>{backend.last_date}</b>. {CANDLE_NOTE}</p>',
+            padding=False,
+        )
 
         chatbot = gr.Chatbot(
             elem_id="chatbot",
             # Leaves room for the text box and the example questions on the same screen
-            height="max(320px, calc(100vh - 530px))" if is_demo else "max(320px, calc(100vh - 460px))",
+            height="max(320px, calc(100vh - 560px))" if is_demo else "max(320px, calc(100vh - 530px))",
             show_label=False,
             placeholder=WELCOME,
             buttons=["copy"],
@@ -192,10 +206,10 @@ def build_interface(backend: LiveBackend | RecordedBackend) -> gr.Blocks:
 
         outputs = [chatbot, history, panel, textbox]
         for event in [textbox.submit, send.click]:
-            event(ask, [textbox, as_of, chatbot, history], outputs)
+            event(ask, [textbox, as_of, asset, chatbot, history], outputs)
         for chip in chips:
             # A button sends its own text as the question
-            chip.click(ask, [chip, as_of, chatbot, history], outputs)
+            chip.click(ask, [chip, as_of, asset, chatbot, history], outputs)
         analyze_button.click(analyze, [asset, language, as_of], outputs)
         clear.click(lambda: ([], None, EMPTY_PANEL, ""), None, outputs)
         as_of.change(change_date, as_of, [as_of, chatbot, history, panel])

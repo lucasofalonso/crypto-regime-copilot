@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from typing import Any
 
 from crypto_regime_copilot.agent.context import AgentContext
@@ -15,6 +16,31 @@ MAX_TOOL_CALLS = 6
 # Without it, the small model started answers with "No" and then explained why
 # the answer was yes. Needs an LLM with reasoning, such as the gpt-5 family
 REASONING_EFFORT = "low"
+
+
+# An offer to do more ("If you want, I can..."), which the rules forbid but the
+# LLM sometimes writes anyway
+OFFER = re.compile(
+    r"(?:^|(?<=[.!?]))[ \t]*(?:If you want|If you'd like|Se quiser|Se você quiser)\b[^.!?\n]*[.!?][ \t]*",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def remove_offers(answer: str) -> str:
+    """Remove every sentence that offers to do more, keeping the rest of the text and its paragraphs."""
+    text = OFFER.sub("", answer)
+    # Lines left empty by the removal, and spaces left at their ends
+    text = re.sub(r"[ \t]+\n", "\n", text)
+
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def add_default_asset(question: str, asset: str | None) -> str:
+    """Tell the LLM which asset is selected in the interface, without overriding the question."""
+    if asset is None:
+        return question
+
+    return f"{question}\n\nDefault asset: {asset}. If the question names another asset, use that one."
 
 
 def parse_arguments(arguments: str) -> Any:
@@ -33,6 +59,7 @@ def run_agent(
     history: list[Any] | None = None,
     max_tool_calls: int = MAX_TOOL_CALLS,
     instructions: str | None = None,
+    default_asset: str | None = None,
 ) -> dict[str, Any]:
     """
     Answer a question, letting the LLM decide which tools to call and when to stop.
@@ -51,6 +78,8 @@ def run_agent(
         max_tool_calls: Budget of tool calls for this question.
         instructions: Rules for a new conversation. None uses
             build_instructions.
+        default_asset: Asset selected in the interface, used when the
+            question names none.
 
     Returns:
         answer, call_log (tool, arguments and result of each call),
@@ -60,7 +89,7 @@ def run_agent(
     if history is None:
         history = [{"role": "developer", "content": instructions or build_instructions(context.as_of_cap)}]
     # A new list: the caller's history is not changed
-    history = [*history, {"role": "user", "content": question}]
+    history = [*history, {"role": "user", "content": add_default_asset(question, default_asset)}]
 
     call_log = []
     input_tokens = output_tokens = 0
@@ -97,7 +126,7 @@ def run_agent(
             })
 
     return {
-        "answer": response.output_text,
+        "answer": remove_offers(response.output_text),
         "call_log": call_log,
         "stop_reason": "end_turn" if has_budget else "max_tool_calls",
         "history": history,

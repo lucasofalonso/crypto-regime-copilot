@@ -118,3 +118,11 @@ button.chip:hover { background: var(--secondary) !important; }
 .card-source { margin: 6px 0 0; font-size: .72rem; color: var(--text-muted); font-style: italic; }
 .run-details > summary { cursor: pointer; color: var(--primary); font-size: .85rem; margin: 4px 0 8px; }
 .run-details .card { margin-bottom: 10px; }
+
+/* Mode of the app: recorded answers or the live agent */
+.mode { margin: 4px 0 2px; padding: 8px 12px; border-radius: 10px; font-size: .85rem; border-left: 3px solid; }
+.mode.demo { background: var(--accent-soft); color: var(--warning-text); border-left-color: var(--accent-strong); }
+.mode.live { background: var(--secondary-soft); color: var(--text); border-left-color: var(--secondary); }
+.dates-note { margin: -4px 0 0 4px; font-size: .78rem; color: var(--text-muted); }
+/* Gradio aligns the calendar to the right edge of the button, which puts it off the screen */
+#controls .picker-container { left: 40px !important; }

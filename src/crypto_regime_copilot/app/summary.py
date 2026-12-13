@@ -8,6 +8,7 @@ call_log of the answer they belong to: a value never comes from an earlier one.
 from typing import Any
 
 NOT_AVAILABLE = "Not available"
+NOT_CONSULTED = "This answer did not consult this source."
 
 DATA_TOOLS = ["get_indicators", "get_prediction", "get_historical_analogs"]
 
@@ -49,11 +50,19 @@ def find_result(call_log: list[dict[str, Any]], tool: str, asset: str) -> dict[s
     return results[-1] if results else None
 
 
+def describe_missing(result: dict[str, Any] | None) -> str:
+    """Say why a card has no values: the source was not consulted, or it answered with an error."""
+    if result is None:
+        return NOT_CONSULTED
+
+    return result.get("message", result["status"])
+
+
 def momentum_card(result: dict[str, Any] | None) -> dict[str, Any]:
     card = {"title": "Recent momentum", "source": SOURCES["get_indicators"], "reading": NOT_AVAILABLE}
     names = ["return_7d", "return_30d", "drawdown_30d"]
     if result is None or result["status"] != "success":
-        return {**card, "fields": dict.fromkeys(names, NOT_AVAILABLE)}
+        return {**card, "fields": dict.fromkeys(names, NOT_AVAILABLE), "note": describe_missing(result)}
 
     return {**card, "reading": result["momentum_30d"], "fields": {name: result["values"][name] for name in names}}
 
@@ -62,8 +71,7 @@ def model_card(result: dict[str, Any] | None) -> dict[str, Any]:
     card = {"title": "Model signal", "source": SOURCES["get_prediction"], "reading": NOT_AVAILABLE}
     names = ["P(up)", "signal", "horizon"]
     if result is None or result["status"] != "success":
-        note = result["message"] if result else None
-        return {**card, "fields": dict.fromkeys(names, NOT_AVAILABLE), "note": note}
+        return {**card, "fields": dict.fromkeys(names, NOT_AVAILABLE), "note": describe_missing(result)}
 
     return {
         **card,
@@ -78,7 +86,7 @@ def outcomes_card(result: dict[str, Any] | None) -> dict[str, Any]:
     card = {"title": "Historical outcomes", "source": SOURCES["get_historical_analogs"], "reading": NOT_AVAILABLE}
     names = ["down weeks", "neutral weeks", "up weeks"]
     if result is None or result["status"] != "success":
-        return {**card, "fields": dict.fromkeys(names, NOT_AVAILABLE)}
+        return {**card, "fields": dict.fromkeys(names, NOT_AVAILABLE), "note": describe_missing(result)}
 
     weeks = result["next_7_days"]
     fields = {

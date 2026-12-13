@@ -450,3 +450,44 @@ def test_prediction_without_an_available_model_is_no_data(monkeypatch):
         "No model trained only on data known on 2023-06-01: the earliest available model needs labels until 2023-12-31."
     )
     assert "p_up" not in result
+
+
+# Default asset and the text of the answers
+
+
+def test_the_selected_asset_reaches_the_llm_as_a_default():
+    client = FakeLLMClient(message("BTC is in a downtrend."))
+
+    run_agent("How is it doing today?", CONTEXT, client, MODEL, default_asset="ETH-USD")
+
+    sent = client.calls[0]["input"][-1]["content"]
+    assert sent == "How is it doing today?\n\nDefault asset: ETH-USD. If the question names another asset, use that one."
+
+
+def test_without_a_selected_asset_the_question_goes_as_it_is():
+    client = FakeLLMClient(message("Answer."))
+
+    run_agent("How is BTC doing today?", CONTEXT, client, MODEL)
+
+    assert client.calls[0]["input"][-1]["content"] == "How is BTC doing today?"
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (
+            "It is not available [max_drawdown:pitfalls].\n\nIf you want, I can give you drawdown_30d instead. "
+            "This is not investment advice.",
+            "It is not available [max_drawdown:pitfalls].\n\nThis is not investment advice.",
+        ),
+        (
+            "O ETH está fraco.\n\nSe quiser, posso comparar com o BTC.\n\nIsto não é recomendação de investimento.",
+            "O ETH está fraco.\n\nIsto não é recomendação de investimento.",
+        ),
+        ("Nothing to remove. This is not investment advice.", "Nothing to remove. This is not investment advice."),
+    ],
+)
+def test_offers_to_do_more_are_removed(answer, expected):
+    client = FakeLLMClient(message(answer))
+
+    assert run_agent("Question?", CONTEXT, client, MODEL)["answer"] == expected

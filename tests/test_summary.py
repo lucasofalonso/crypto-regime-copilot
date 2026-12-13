@@ -1,6 +1,6 @@
 """Tests of the summary cards, with tool results written by hand."""
 
-from crypto_regime_copilot.app.summary import NOT_AVAILABLE, build_summary, list_sources
+from crypto_regime_copilot.app.summary import NOT_AVAILABLE, NOT_CONSULTED, build_summary, list_sources
 
 ARGUMENTS = {"asset": "BTC-USD", "as_of": None}
 
@@ -66,6 +66,7 @@ def test_a_missing_or_failed_tool_is_not_available():
     assert set(model["fields"].values()) == {NOT_AVAILABLE}
     assert model["note"] == unavailable["message"]
     assert set(outcomes["fields"].values()) == {NOT_AVAILABLE}
+    assert outcomes["note"] == NOT_CONSULTED
 
 
 def test_cards_follow_the_asset_of_the_answer():
