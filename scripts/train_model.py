@@ -8,7 +8,7 @@ def main() -> None:
     version = train_and_register(load_prices(get_engine()))
     _, metadata = load_champion()
 
-    print(f"Registered {MODEL_NAME} version {version} as {CHAMPION}, trained until {metadata['trained_until']}")
+    print(f"Registered {MODEL_NAME} version {version} as {CHAMPION}, labels known until {metadata['labels_known_until']}")
 
 
 if __name__ == "__main__":

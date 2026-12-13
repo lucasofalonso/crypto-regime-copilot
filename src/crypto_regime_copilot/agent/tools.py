@@ -134,15 +134,6 @@ def get_indicators(context: AgentContext, asset: str, as_of: str | None) -> dict
     }
 
 
-def describe_hindsight(context: AgentContext) -> str:
-    """Say whether the test results were already known on the session date."""
-    test_end = context.models.champion_metadata["trained_until"]
-    if context.as_of_cap.isoformat() > test_end:
-        return "The test period ended before today."
-
-    return f"The test period ends on {test_end}, after today: these results were not known on {context.as_of_cap}."
-
-
 def compare_strategies(asset: str, baseline: str, model_sharpe: float, baseline_sharpe: float) -> str:
     """Say in words which strategy had the better return for its risk in the test."""
     result = "did better than" if model_sharpe > baseline_sharpe else "did NOT do better than"
@@ -150,14 +141,26 @@ def compare_strategies(asset: str, baseline: str, model_sharpe: float, baseline_
     return f"On {asset}, the model {result} {baseline} (Sharpe {model_sharpe:.2f} against {baseline_sharpe:.2f})."
 
 
-def summarize_evaluation(context: AgentContext, asset: str) -> dict[str, Any]:
+def summarize_evaluation(context: AgentContext, asset: str, as_of: date) -> dict[str, Any]:
     """
     Collect the test results of the model and its two baselines from MLflow.
+
+    The results are given only if they were known on as_of: the label of the
+    last test day needs the 7 days after it. In an earlier session they would
+    be results from the future, so no number is given at all.
 
     The verdicts compare the numbers here, in code, and arrive as sentences.
     With only the numbers, the LLM contradicted itself when comparing them and
     left out the baseline that beat the model.
     """
+    champion = context.models.champion_metadata
+    test_end = champion["last_example_date"]
+    if as_of < date.fromisoformat(champion["labels_known_until"]):
+        return {
+            "status": "not_available_on_date",
+            "message": f"The test results end on {test_end}; they were not known on {as_of}.",
+        }
+
     suffix = asset.split("-")[0].lower()
     metrics = context.candidate_metrics
     # The baseline that always buys is buy-and-hold when a single amount is invested
@@ -165,8 +168,8 @@ def summarize_evaluation(context: AgentContext, asset: str) -> dict[str, Any]:
     sharpe = {label: metrics[name][f"test_sharpe_{suffix}"] for label, name in names.items()}
 
     return {
-        "test_period": f"{(VALIDATION_END + pd.Timedelta(days=1)).date()} to "
-        f"{context.models.champion_metadata['trained_until']}",
+        "status": "available",
+        "test_period": f"{(VALIDATION_END + pd.Timedelta(days=1)).date()} to {test_end}",
         "test_auc": {
             label: f"{metrics[name][f'test_auc_{suffix}']:.2f}" for label, name in names.items() if label != "buy_and_hold"
         },
@@ -182,17 +185,24 @@ def summarize_evaluation(context: AgentContext, asset: str) -> dict[str, Any]:
             compare_strategies(asset, "buy-and-hold", sharpe["model"], sharpe["buy_and_hold"]),
             compare_strategies(asset, "the momentum rule pred1", sharpe["model"], sharpe["momentum_rule_pred1"]),
         ],
-        "hindsight": describe_hindsight(context),
     }
 
 
 def get_prediction(context: AgentContext, asset: str, as_of: str | None) -> dict[str, Any]:
-    """Predict the week after the allowed date, together with how good the model is."""
+    """Predict the week after the allowed date, together with how good the model was, if known then."""
     as_of_used = cap_date(as_of, context.as_of_cap)
     prediction = predict_latest(context.prices, asset, context.models, as_of=pd.Timestamp(as_of_used))
     if prediction is None:
         return no_data(
             asset, as_of, as_of_used, "No prediction: the features need 200 days of history, from 2018-01-01 on."
+        )
+    if not prediction["available"]:
+        return no_data(
+            asset,
+            as_of,
+            as_of_used,
+            f"No model trained only on data known on {prediction['date']}: the earliest available model needs "
+            f"labels until {prediction['needs_labels_until']}.",
         )
 
     return {
@@ -214,9 +224,8 @@ def get_prediction(context: AgentContext, asset: str, as_of: str | None) -> dict
         "horizon_days": HORIZON_DAYS,
         "up_cutoff": format_percent(prediction["up_cutoff"]),
         "period": prediction["period"],
-        "in_sample": prediction["in_sample"],
         "model": f"models:/{MODEL_NAME}@{prediction['model_alias']} (version {prediction['model_version']})",
-        "evaluation": summarize_evaluation(context, asset),
+        "evaluation": summarize_evaluation(context, asset, as_of_used),
         "caveat": P_UP_CAVEAT,
     }
 

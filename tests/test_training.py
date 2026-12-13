@@ -56,8 +56,10 @@ def test_champion_is_fitted_on_every_labeled_day(versions, prices):
     expected = predict_up_probability(fit_binary(data[data[TARGET].notna()]), data)
 
     assert np.allclose(predict_up_probability(model, data), expected)
-    # The last 7 days have no outcome yet, so they are not in the fit
-    assert metadata["trained_until"] == "2024-02-23"
+    # The last 7 days have no outcome yet, so they are not in the fit, and the
+    # label of the last example needs the close 7 days later
+    assert metadata["last_example_date"] == "2024-02-23"
+    assert metadata["labels_known_until"] == "2024-03-01"
     assert metadata["rsi_rule"] == list(choose_rsi_rule(data[data["split"] == "train"]))
     assert metadata["tertiles"]["BTC-USD"] == pytest.approx(list(tertiles["BTC-USD"]))
 
@@ -78,18 +80,20 @@ def test_candidate_metrics_come_from_the_last_training(versions):
     assert metrics["always_buy"]["test_auc_btc"] == 0.5
 
 
-def test_past_dates_are_predicted_by_the_model_that_never_saw_them(versions, prices):
+def test_each_date_is_predicted_by_a_model_that_existed_then(versions, prices):
     models = load_registered_models()
 
-    periods = {
+    results = {
         day: predict_latest(prices, "BTC-USD", models, as_of=pd.Timestamp(day))
-        for day in ["2022-06-01", "2023-06-01", "2024-02-01", "2024-03-01"]
+        for day in ["2023-06-01", "2024-02-01", "2024-02-26", "2024-03-01"]
     }
 
-    assert [result["period"] for result in periods.values()] == ["train", "validation", "test", "live"]
-    assert [result["in_sample"] for result in periods.values()] == [True, True, False, False]
-    assert [result["model_alias"] for result in periods.values()] == ["evaluated"] * 3 + ["champion"]
-    assert models.evaluated_metadata["trained_until"] == "2023-12-24"
+    assert [result["period"] for result in results.values()] == ["validation", "test", "live", "live"]
+    assert [result["available"] for result in results.values()] == [False, True, True, True]
+    # Three days after the champion's last example, its labels were not known yet
+    assert [result.get("model_alias") for result in results.values()] == [None, "evaluated", "evaluated", "champion"]
+    assert results["2023-06-01"]["needs_labels_until"] == "2023-12-31"
+    assert models.evaluated_metadata["last_example_date"] == "2023-12-24"
 
 
 def test_prediction_ignores_later_prices_and_matches_the_dataset(versions, prices):

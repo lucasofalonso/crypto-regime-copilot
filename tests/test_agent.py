@@ -19,7 +19,9 @@ from crypto_regime_copilot.agent.evaluation import (
     load_questions,
 )
 from crypto_regime_copilot.agent.loop import run_agent
-from crypto_regime_copilot.agent.tools import TOOL_REGISTRY, TOOLS, execute_tool
+from crypto_regime_copilot.agent import tools
+from crypto_regime_copilot.agent.tools import TOOL_REGISTRY, TOOLS, execute_tool, summarize_evaluation
+from crypto_regime_copilot.models.predict import RegisteredModels, choose_model
 
 MODEL = "gpt-5.4-mini"
 CONTEXT = SimpleNamespace(as_of_cap=date(2025, 3, 1), engine=None)
@@ -366,3 +368,82 @@ def test_evaluation_questions_use_tools_that_exist():
     for question in load_questions():
         for name in question["expected_tools"] + question["forbidden_tools"]:
             assert name.split("(")[0] in TOOL_REGISTRY
+
+
+# Which model and which test results existed on a date
+
+
+def make_models(champion_until="2026-12-12", evaluated_until="2023-12-31"):
+    """Registered models without MLflow: only their metadata matters to these tests."""
+    def metadata(alias, labels_known_until, last_example_date):
+        return {
+            "alias": alias,
+            "labels_known_until": labels_known_until,
+            "last_example_date": last_example_date,
+            "model_version": "1",
+        }
+
+    return RegisteredModels(
+        champion="champion model",
+        champion_metadata=metadata("champion", champion_until, "2026-12-05"),
+        evaluated="evaluated model",
+        evaluated_metadata=metadata("evaluated", evaluated_until, "2023-12-24"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("day", "expected"),
+    [
+        ("2026-12-12", "champion"),
+        # After the champion's last example, but before its labels were known
+        ("2026-12-08", "evaluated"),
+        ("2024-06-01", "evaluated"),
+        ("2023-12-31", "evaluated"),
+        ("2023-12-30", None),
+        ("2022-06-01", None),
+    ],
+)
+def test_a_model_is_used_only_after_all_its_labels_were_known(day, expected):
+    chosen = choose_model(make_models(), pd.Timestamp(day))
+
+    assert (chosen[0] if chosen else None) == expected
+
+
+def test_test_results_are_hidden_before_they_were_known():
+    context = SimpleNamespace(models=make_models(), candidate_metrics={})
+
+    result = summarize_evaluation(context, "BTC-USD", date(2026, 12, 11))
+
+    assert result == {
+        "status": "not_available_on_date",
+        "message": "The test results end on 2026-12-05; they were not known on 2026-12-11.",
+    }
+
+
+def test_test_results_are_given_once_known():
+    names = ["logreg_binary", "always_buy", "pred1_manual_momentum_30d"]
+    metrics = {
+        name: {f"test_{metric}_btc": value for metric in ["auc", "cagr", "sharpe", "max_drawdown"]}
+        for name, value in zip(names, [0.6, 0.1, 0.2])
+    }
+    context = SimpleNamespace(models=make_models(), candidate_metrics=metrics)
+
+    result = summarize_evaluation(context, "BTC-USD", date(2026, 12, 12))
+
+    assert result["status"] == "available"
+    assert result["test_period"] == "2024-01-01 to 2026-12-05"
+    assert result["verdicts"][0] == "On BTC-USD, the model did better than buy-and-hold (Sharpe 0.60 against 0.10)."
+
+
+def test_prediction_without_an_available_model_is_no_data(monkeypatch):
+    unavailable = {"date": date(2023, 6, 1), "available": False, "needs_labels_until": "2023-12-31"}
+    monkeypatch.setattr(tools, "predict_latest", lambda *args, **kwargs: unavailable)
+    context = SimpleNamespace(as_of_cap=date(2023, 6, 1), prices=None, models=None)
+
+    result = execute_tool("get_prediction", '{"asset": "BTC-USD", "as_of": null}', context)
+
+    assert result["status"] == "no_data"
+    assert result["message"] == (
+        "No model trained only on data known on 2023-06-01: the earliest available model needs labels until 2023-12-31."
+    )
+    assert "p_up" not in result

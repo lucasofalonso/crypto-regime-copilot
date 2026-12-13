@@ -22,7 +22,7 @@ from crypto_regime_copilot.models.classifiers import (
     fit_multiclass,
     predict_up_probability,
 )
-from crypto_regime_copilot.models.dataset import TARGET, build_dataset
+from crypto_regime_copilot.models.dataset import HORIZON_DAYS, TARGET, build_dataset
 from crypto_regime_copilot.models.evaluation import evaluate_scores
 from crypto_regime_copilot.models.rules import RULE_FEATURES, add_rule_signals, choose_rsi_rule
 from crypto_regime_copilot.paths import MLRUNS_DIR
@@ -140,14 +140,38 @@ def to_mlflow_metrics(results: pd.DataFrame, split: str) -> dict[str, float]:
     return metrics | {f"{split}_auc_mean": float(by_asset["auc"].mean())}
 
 
+def describe_training_window(rows: pd.DataFrame) -> dict[str, str]:
+    """
+    Say up to when the data of a training goes.
+
+    The last example is not the last price the model learned from: its label
+    is the return of the 7 days after it. Rows are consecutive calendar days
+    (validation guarantees it), so that label needs the close 7 days later.
+
+    Args:
+        rows: Labeled rows of a training.
+
+    Returns:
+        last_example_date, the last row learned from, and labels_known_until,
+        the last price used by any label. Only on or after this second date was
+        everything the model learned already known.
+    """
+    last_example = rows["date"].max()
+
+    return {
+        "last_example_date": f"{last_example:%Y-%m-%d}",
+        "labels_known_until": f"{last_example + pd.Timedelta(days=HORIZON_DAYS):%Y-%m-%d}",
+    }
+
+
 def register_model(rows: pd.DataFrame, metadata: dict[str, Any], alias: str) -> str:
     """
     Fit the binary logistic regression and register it under an alias.
 
     Args:
         rows: Labeled rows to learn from.
-        metadata: What a prediction needs besides the model. The last day of
-            rows is added to it as trained_until.
+        metadata: What a prediction needs besides the model. The training
+            window of rows (describe_training_window) is added to it.
         alias: CHAMPION or EVALUATED.
 
     Returns:
@@ -158,7 +182,7 @@ def register_model(rows: pd.DataFrame, metadata: dict[str, Any], alias: str) -> 
         name=alias,
         registered_model_name=MODEL_NAME,
         pip_requirements=[f"{package}=={package_version(package)}" for package in ["scikit-learn", "pandas", "numpy"]],
-        metadata={**metadata, "trained_until": f"{rows['date'].max():%Y-%m-%d}"},
+        metadata={**metadata, **describe_training_window(rows)},
     )
     version = str(logged.registered_model_version)
     mlflow.MlflowClient().set_registered_model_alias(MODEL_NAME, alias, version)
@@ -227,7 +251,8 @@ def load_model(alias: str) -> tuple[Pipeline, dict[str, Any]]:
 
     Returns:
         The fitted pipeline, and its metadata: feature_version, rsi_rule,
-        tertiles, threshold, trained_until and model_version.
+        tertiles, threshold, last_example_date, labels_known_until and
+        model_version.
 
     Raises:
         mlflow.exceptions.MlflowException: If no model was registered yet.

@@ -25,7 +25,7 @@ To check for luck, the signal of the model was moved to other dates and the stra
 
 ## Predictions for past dates
 
-The model learned from the outcomes of the train period, and the validation period was used to choose it. A prediction for a date in either of them is in-sample: it looks better than the model really is and proves nothing. Only dates from 2024 on, in the test period, show how the model behaves on days it never saw.
+A model learns from the outcome of each training day, which is the return of the 7 days after it. A prediction for a past day D may only come from a model whose outcomes were all known on D: otherwise it would carry prices from after D. The project keeps two models. The evaluated model learned until the end of 2023, so its outcomes are known from 2023-12-31 on; the final model learned from every day with a known outcome and is used only for the latest days. Before 2023-12-31 no model qualifies, and the project gives no prediction. The test results follow the same rule: they are given only from the day the outcome of the last test day was known.
 
 ## What the model does not see
 
