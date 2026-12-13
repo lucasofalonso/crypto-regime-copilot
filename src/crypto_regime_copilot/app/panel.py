@@ -2,12 +2,14 @@
 HTML of the panel "How the answer was built".
 
 It shows the call_log, which is what the agent really did, and not what the
-LLM says it did. Every text is escaped, because part of it comes from the LLM.
+LLM says it did: first a summary of the numbers, then every call, folded. Every text is escaped, because part of it comes from the LLM.
 """
 
 import json
 from html import escape
 from typing import Any
+
+from crypto_regime_copilot.app.summary import build_summary, list_sources
 
 EMPTY_PANEL = (
     '<div class="empty"><h3>How the answer was built</h3>'
@@ -66,8 +68,6 @@ def summarize_result(tool: str, result: dict[str, Any]) -> dict[str, Any]:
         }
 
     if tool == "get_historical_analogs":
-        if "next_7_days" not in result:
-            return {}
         up = result["next_7_days"]["up_weeks"]
         return {
             "similar days": result["n_analogs"],
@@ -102,24 +102,72 @@ def render_call(number: int, entry: dict[str, Any]) -> str:
     )
 
 
+# Discreet color of each reading, from the palette of the app
+TONES = {
+    "positive": "up",
+    "leans up": "up",
+    "hold": "up",
+    "negative": "down",
+    "leans down": "down",
+    "cash": "flat",
+    "mixed": "flat",
+}
+
+
+def render_card(card: dict[str, Any]) -> str:
+    note = f'<p class="card-note">{escape(card["note"])}</p>' if card.get("note") else ""
+
+    return (
+        f'<div class="card summary {TONES.get(card["reading"], "none")}">'
+        f'<div class="panel-head"><b>{escape(card["title"])}</b>'
+        f'<span class="pill reading">{escape(card["reading"])}</span></div>'
+        f"{render_fields(card['fields'])}{note}"
+        f'<p class="card-source">Source: {escape(card["source"])}</p></div>'
+    )
+
+
+def render_sources(sources: dict[str, list[str]]) -> str:
+    notes = ", ".join(escape(note) for note in sources["notes"]) or "none"
+
+    return (
+        '<div class="card"><b>Sources consulted</b>'
+        f"{render_fields({'tools': ', '.join(sources['tools']) or 'none', 'notes': notes})}</div>"
+    )
+
+
 def render_panel(result: dict[str, Any]) -> str:
     """
-    Render what happened in the last turn.
+    Render what happened in the last turn, the summary first.
 
     Args:
         result: Result of run_agent or run_grounded_analysis, or a recorded one.
 
     Returns:
-        HTML with the cost of the turn and one card per tool call.
+        HTML with the summary cards, the evidence summary of an analysis, the
+        sources consulted and, folded, the cost and every tool call.
     """
+    summary = build_summary(result["call_log"])
+    parts = []
+    if summary:
+        parts.append(f'<p class="summary-head">{escape(summary["asset"])} · {escape(summary["date"])}</p>')
+        parts.extend(render_card(card) for card in summary["cards"])
+    if result.get("evidence"):
+        evidence = " ".join(escape(sentence) for sentence in result["evidence"])
+        parts.append(f'<div class="card"><b>Evidence summary</b><p>{evidence}</p></div>')
+    parts.append(render_sources(list_sources(result["call_log"])))
+
     cost = "unknown" if result["cost_usd"] is None else f"US$ {result['cost_usd']:.4f}"
     stop_reason = result["stop_reason"]
-    summary = render_fields({
-        "today is": result["as_of_cap"],
+    details = render_fields({
+        "analysis date": result["as_of_cap"],
         "stop reason": f"{stop_reason}: {STOP_REASONS.get(stop_reason, '')}",
         "tokens": f"{result['input_tokens']:,} in, {result['output_tokens']:,} out",
         "cost": cost,
     })
     calls = "".join(render_call(number, entry) for number, entry in enumerate(result["call_log"], start=1))
+    parts.append(
+        '<details class="run-details"><summary>Tool calls, tokens and cost</summary>'
+        f'<div class="card">{details}</div>{calls or "<p>No tool was called.</p>"}</details>'
+    )
 
-    return f'<div class="panel"><div class="card">{summary}</div>{calls or "<p>No tool was called.</p>"}</div>'
+    return f'<div class="panel">{"".join(parts)}</div>'

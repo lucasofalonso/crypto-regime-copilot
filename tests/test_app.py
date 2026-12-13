@@ -47,7 +47,8 @@ def test_every_recorded_answer_can_be_rendered(backend):
 
 
 def test_panel_shows_when_the_date_limit_acted():
-    values = {"status": "success", "date": "2025-03-01", "values": {"return_1d": "1.97%"}}
+    indicators = {"return_1d": "1.97%", "return_7d": "-10.92%", "return_30d": "-17.86%", "drawdown_30d": "-15.99%"}
+    values = {"status": "success", "date": "2025-03-01", "momentum_30d": "negative", "values": indicators}
 
     capped = render_panel(make_result(result={**values, "as_of_requested": "2026-01-01", "as_of_used": "2025-03-01"}))
     free = render_panel(make_result(result={**values, "as_of_requested": None, "as_of_used": "2025-03-01"}))

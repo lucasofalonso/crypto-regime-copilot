@@ -103,3 +103,18 @@ button.chip:hover { background: var(--secondary) !important; }
 .empty { margin-top: 4px; text-align: center; padding: 32px 16px; border: 1px dashed var(--border); border-radius: 16px; background: var(--surface); }
 .empty h3 { margin: 0 0 6px; font-family: var(--serif); color: var(--primary); }
 .empty p { color: var(--text-muted); margin: 0; }
+
+/* Summary cards: a discreet left border with the tone of the reading */
+.summary-head { margin: 0; font-family: var(--serif); font-size: 1.05rem; color: var(--primary); }
+.card.summary { border-left: 4px solid var(--border); }
+.card.summary.up { border-left-color: var(--secondary); }
+.card.summary.down { border-left-color: var(--accent); }
+.card.summary.flat { border-left-color: var(--text-muted); }
+.card.summary .fields { margin-top: 8px; }
+.pill.reading { background: var(--bg); color: var(--text); border: 1px solid var(--border); }
+.card.summary.up .pill.reading { background: var(--secondary-soft); }
+.card.summary.down .pill.reading { background: var(--accent-soft); color: var(--warning-text); }
+.card-note { margin: 8px 0 0; font-size: .76rem; color: var(--text-muted); }
+.card-source { margin: 6px 0 0; font-size: .72rem; color: var(--text-muted); font-style: italic; }
+.run-details > summary { cursor: pointer; color: var(--primary); font-size: .85rem; margin: 4px 0 8px; }
+.run-details .card { margin-bottom: 10px; }
