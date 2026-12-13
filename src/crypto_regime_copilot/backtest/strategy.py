@@ -24,6 +24,27 @@ def to_signal(up_probability: pd.Series, threshold: float = THRESHOLD) -> pd.Ser
     return (up_probability >= threshold).astype(int)
 
 
+# What the strategy does at the next close, from (yesterday's signal, today's signal)
+ACTIONS = {(0, 1): "buy", (1, 1): "hold", (1, 0): "sell", (0, 0): "stay in cash"}
+
+
+def describe_action(previous_signal: int, signal: int) -> str:
+    """
+    Name the strategy's decision of a day.
+
+    The position follows the signal of the day before (see backtest), so a
+    change of signal is a trade and an equal signal keeps the position.
+
+    Args:
+        previous_signal: Signal of the day before, 1 to hold and 0 for cash.
+        signal: Signal of the day.
+
+    Returns:
+        "buy", "hold", "sell" or "stay in cash".
+    """
+    return ACTIONS[(previous_signal, signal)]
+
+
 def backtest(close: pd.Series, signal: pd.Series, fee: float = FEE) -> pd.DataFrame:
     """
     Simulate a long/cash strategy on one asset.

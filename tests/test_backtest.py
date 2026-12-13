@@ -2,9 +2,10 @@ import math
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from crypto_regime_copilot.backtest.metrics import cagr, max_drawdown, sharpe, summarize_backtest, to_equity
-from crypto_regime_copilot.backtest.strategy import backtest, backtest_period, evaluate_signals
+from crypto_regime_copilot.backtest.strategy import backtest, backtest_period, describe_action, evaluate_signals
 
 DATES = pd.date_range("2024-01-01", periods=4, freq="D")
 
@@ -79,3 +80,11 @@ def test_evaluate_signals_adds_buy_and_hold_per_asset():
     assert math.isclose(result.loc[("BTC-USD", "buy_and_hold"), "total_return"], 0.21)
     assert math.isclose(result.loc[("ETH-USD", "buy_and_hold"), "total_return"], -0.5)
     assert result.loc[("ETH-USD", "cash"), "total_return"] == 0.0
+
+
+@pytest.mark.parametrize(
+    "previous_signal, signal, action",
+    [(0, 1, "buy"), (1, 1, "hold"), (1, 0, "sell"), (0, 0, "stay in cash")],
+)
+def test_the_action_follows_the_change_of_signal(previous_signal, signal, action):
+    assert describe_action(previous_signal, signal) == action
