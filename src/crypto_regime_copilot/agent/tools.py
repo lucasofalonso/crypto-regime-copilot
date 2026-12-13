@@ -102,6 +102,9 @@ def search_kb(context: AgentContext, query: str) -> dict[str, Any]:
         "chunks": [
             {
                 "chunk_id": chunk["chunk_id"],
+                # For the list of sources under the answer
+                "source": chunk["source"],
+                "section": chunk["section"],
                 "status": STATUS_TEXTS.get(chunk["status"], chunk["status"]),
                 "text": chunk["text"],
                 "similarity": round(float(chunk["similarity"]), 2),

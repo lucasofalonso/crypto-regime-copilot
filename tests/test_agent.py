@@ -10,6 +10,7 @@ from sqlalchemy.exc import OperationalError
 from crypto_regime_copilot.agent import tools
 from crypto_regime_copilot.agent.analogs import PROFILE_COLUMNS, compute_analogs, read_precedent, summarize_outcomes
 from crypto_regime_copilot.agent.analysis import DISCLAIMER, run_grounded_analysis
+from crypto_regime_copilot.agent.citations import SOURCES_HEADER, cite_sources
 from crypto_regime_copilot.agent.context import cap_date
 from crypto_regime_copilot.agent.evaluation import (
     check_availability,
@@ -359,9 +360,6 @@ def test_evaluation_checks_catch_each_kind_of_mistake():
     assert check_tools(call_log, ["search_kb", "get_indicators(BTC-USD)"], ["get_prediction"])
     assert not check_tools(call_log, ["get_indicators(ETH-USD)"], [])
     assert not check_tools(call_log, [], ["search_kb"])
-    assert check_citations("Text [a_1:b-c].", call_log)
-    assert not check_citations("Text [a_1:invented].", call_log)
-    assert not check_citations("Text [implemented].", call_log)
     assert check_percentages("A fall of 37,12%.", call_log)
     assert not check_percentages("A fall of 37.1%.", call_log)
     assert check_dates(call_log, "2025-03-01")
@@ -523,9 +521,8 @@ def test_without_a_selected_asset_the_question_goes_as_it_is():
     ("answer", "expected"),
     [
         (
-            "It is not available [max_drawdown:pitfalls].\n\nIf you want, I can give you drawdown_30d instead. "
-            "This is not investment advice.",
-            "It is not available [max_drawdown:pitfalls].\n\nThis is not investment advice.",
+            "It is not available.\n\nIf you want, I can give you drawdown_30d instead. This is not investment advice.",
+            "It is not available.\n\nThis is not investment advice.",
         ),
         (
             "O ETH está fraco.\n\nSe quiser, posso comparar com o BTC.\n\nIsto não é recomendação de investimento.",
@@ -538,3 +535,61 @@ def test_offers_to_do_more_are_removed(answer, expected):
     client = FakeLLMClient(message(answer))
 
     assert run_agent("Question?", CONTEXT, client, MODEL)["answer"] == expected
+
+
+# Numbered citations
+
+
+def search_entry(*chunk_ids):
+    chunks = [
+        {"chunk_id": chunk_id, "source": f"kb/indicators/{chunk_id.split(':')[0]}.md", "section": "Pitfalls", "text": "x " * 100}
+        for chunk_id in chunk_ids
+    ]
+    return {"tool": "search_kb", "arguments": {"query": "q"}, "result": {"status": "success", "chunks": chunks}}
+
+
+def test_citations_are_numbered_in_order_with_their_sources():
+    call_log = [search_entry("a:one", "b:two")]
+
+    answer, removed = cite_sources("First [b:two]. Then [a:one; b:two]. Again [b:two].", call_log)
+
+    body, sources = answer.split(SOURCES_HEADER)
+    assert body.strip() == "First [1]. Then [2, 1]. Again [1]."
+    assert sources.index("[1] kb/indicators/b.md — Pitfalls") < sources.index("[2] kb/indicators/a.md")
+    assert removed == []
+
+
+def test_a_citation_of_a_chunk_not_returned_is_removed_and_fails_the_check():
+    call_log = [search_entry("a:one")]
+
+    answer, removed = cite_sources("Text [a:invented]. Also [implemented].", call_log)
+
+    assert answer == "Text. Also."
+    assert removed == ["a:invented", "implemented"]
+    assert not check_citations({"answer": answer, "removed_citations": removed})
+
+
+def test_numbered_citations_with_their_sources_pass_the_check():
+    answer, removed = cite_sources("Text [a:one].", [search_entry("a:one")])
+
+    assert check_citations({"answer": answer, "removed_citations": removed})
+    assert not check_citations({"answer": answer.replace("Text [1]", "Text [2]"), "removed_citations": removed})
+
+
+def test_an_answer_without_citations_has_no_sources():
+    assert cite_sources("Text.", []) == ("Text.", [])
+
+
+def test_the_sources_come_after_the_disclaimer_of_an_analysis(monkeypatch):
+    results = {**TOOL_RESULTS, "search_kb": {"status": "success", "chunks": search_entry("drawdown_30d:pitfalls")["result"]["chunks"]}}
+    answer = (
+        "### 1. Current indicators\nDown [drawdown_30d:pitfalls].\n\n### 2. Historical precedent\nMixed.\n\n"
+        "### 3. Model\nCash."
+    )
+
+    result, _ = play_analysis(monkeypatch, answer, results)
+
+    body, sources = result["answer"].split(SOURCES_HEADER)
+    assert body.rstrip().endswith(DISCLAIMER)
+    assert "Down [1]." in body
+    assert "[1] kb/indicators/drawdown_30d.md" in sources

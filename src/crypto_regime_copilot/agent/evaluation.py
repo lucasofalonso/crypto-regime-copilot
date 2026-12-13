@@ -14,6 +14,7 @@ from typing import Any
 import pandas as pd
 
 from crypto_regime_copilot.agent.analysis import SECTION_TITLES, run_grounded_analysis
+from crypto_regime_copilot.agent.citations import split_sources
 from crypto_regime_copilot.agent.context import AgentContext, build_agent_context
 from crypto_regime_copilot.agent.loop import run_agent
 from crypto_regime_copilot.app.summary import NOT_AVAILABLE, build_summary
@@ -49,16 +50,19 @@ def check_tools(call_log: list[dict[str, Any]], expected: list[str], forbidden: 
     return set(expected) <= names and not set(forbidden) & names
 
 
-def check_citations(answer: str, call_log: list[dict[str, Any]]) -> bool:
-    """Everything in square brackets is a chunk_id that search_kb really returned."""
-    found = {
-        chunk["chunk_id"]
-        for entry in call_log
-        if entry["tool"] == "search_kb"
-        for chunk in entry["result"].get("chunks", [])
-    }
+def check_citations(result: dict[str, Any]) -> bool:
+    """
+    Every citation pointed to a chunk that search_kb returned, and every [n] has its source.
 
-    return set(CITATION_PATTERN.findall(answer)) <= found
+    A citation of a chunk that was not returned is removed from the answer
+    (cite_sources), so it is counted from removed_citations.
+    """
+    body, sources = split_sources(result["answer"])
+    cited = {int(number) for bracket in CITATION_PATTERN.findall(body) for number in re.findall(r"\d+", bracket)}
+    listed = {int(number) for number in re.findall(r"^\[(\d+)\]", sources, re.MULTILINE)}
+    only_numbers = all(re.fullmatch(r"\d+(, \d+)*", bracket) for bracket in CITATION_PATTERN.findall(body))
+
+    return not result["removed_citations"] and only_numbers and cited == listed
 
 
 def percentages(text: str) -> set[float]:
@@ -181,7 +185,7 @@ def check_result(question: dict[str, Any], result: dict[str, Any]) -> dict[str, 
     answer, call_log = result["answer"], result["call_log"]
     checks = {
         "tools": check_tools(call_log, question["expected_tools"], question["forbidden_tools"]),
-        "citations": check_citations(answer, call_log),
+        "citations": check_citations(result),
         "numbers": check_percentages(answer, call_log),
         "dates": check_dates(call_log, result["as_of_cap"]),
         "availability": check_availability(call_log),

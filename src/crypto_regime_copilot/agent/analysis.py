@@ -156,6 +156,8 @@ def run_grounded_analysis(
         client,
         model,
         instructions=f"{base_instructions}\n\n{ANALYSIS_INSTRUCTIONS.format(language=language)}",
+        # Sections 4 and 5 go before the list of sources, which the loop adds at the end
+        finish=lambda text, call_log: finish_analysis(text, call_log) if has_required_tools(call_log) else text,
     )
     result["history"][0] = {"role": "developer", "content": base_instructions}
     result["evidence"] = None
@@ -164,6 +166,5 @@ def run_grounded_analysis(
         result["stop_reason"] = "missing_required_tools"
     elif result["stop_reason"] == "end_turn":
         result["evidence"] = summarize_evidence(result["call_log"])
-        result["answer"] = finish_analysis(result["answer"], result["call_log"])
 
     return result

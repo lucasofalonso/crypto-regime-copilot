@@ -27,7 +27,7 @@ def record(kind: str, question: str, run: Callable[[], dict[str, Any]]) -> dict[
     for _ in range(MAX_ATTEMPTS):
         result = run()
         answer, call_log = result["answer"], result["call_log"]
-        is_grounded = check_citations(answer, call_log) and check_percentages(answer, call_log)
+        is_grounded = check_citations(result) and check_percentages(answer, call_log)
         if result["stop_reason"] == "end_turn" and is_grounded:
             # The history repeats the call_log and holds objects of the OpenAI client
             result.pop("history")

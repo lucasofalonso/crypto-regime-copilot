@@ -1,8 +1,10 @@
 import json
 import logging
 import re
+from collections.abc import Callable
 from typing import Any
 
+from crypto_regime_copilot.agent.citations import cite_sources
 from crypto_regime_copilot.agent.context import AgentContext
 from crypto_regime_copilot.agent.instructions import build_instructions
 from crypto_regime_copilot.agent.tools import TOOLS, make_call
@@ -60,6 +62,7 @@ def run_agent(
     max_tool_calls: int = MAX_TOOL_CALLS,
     instructions: str | None = None,
     default_asset: str | None = None,
+    finish: Callable[[str, list[dict[str, Any]]], str] | None = None,
 ) -> dict[str, Any]:
     """
     Answer a question, letting the LLM decide which tools to call and when to stop.
@@ -80,11 +83,15 @@ def run_agent(
             build_instructions.
         default_asset: Asset selected in the interface, used when the
             question names none.
+        finish: Change to the text of a finished answer, made by the code
+            before the citations are numbered. Gets the text and the call_log.
 
     Returns:
-        answer, call_log (tool, arguments and result of each call),
-        stop_reason ("end_turn" or "max_tool_calls"), history, input_tokens,
-        output_tokens, cost_usd and as_of_cap.
+        answer (with numbered citations and its sources), call_log (tool,
+        arguments and result of each call), stop_reason ("end_turn" or
+        "max_tool_calls"), removed_citations (citations of chunks that
+        search_kb did not return), history, input_tokens, output_tokens,
+        cost_usd and as_of_cap.
     """
     if history is None:
         history = [{"role": "developer", "content": instructions or build_instructions(context.as_of_cap)}]
@@ -125,10 +132,18 @@ def run_agent(
                 "result": json.loads(call_output["output"]),
             })
 
+    stop_reason = "end_turn" if has_budget else "max_tool_calls"
+    text = remove_offers(response.output_text)
+    if finish is not None and stop_reason == "end_turn":
+        text = finish(text, call_log)
+    # The history keeps the chunk_ids, so the LLM still reads its own citations
+    answer, removed_citations = cite_sources(text, call_log)
+
     return {
-        "answer": remove_offers(response.output_text),
+        "answer": answer,
         "call_log": call_log,
-        "stop_reason": "end_turn" if has_budget else "max_tool_calls",
+        "stop_reason": stop_reason,
+        "removed_citations": removed_citations,
         "history": history,
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
