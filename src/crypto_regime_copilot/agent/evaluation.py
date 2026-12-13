@@ -96,12 +96,12 @@ def check_text(answer: str, patterns: list[str]) -> bool:
 
 
 def check_analysis(result: dict[str, Any]) -> bool:
-    """A grounded analysis has its five sections, in order, and an allowed hunch."""
+    """A grounded analysis has its five sections, in order, and an evidence summary."""
     positions = [
         result["answer"].find(f"### {number}. {title}") for number, title in enumerate(SECTION_TITLES, start=1)
     ]
 
-    return -1 not in positions and positions == sorted(positions) and result["hunch"] is not None
+    return -1 not in positions and positions == sorted(positions) and result["evidence"] is not None
 
 
 def load_questions(path: Path = AGENT_QUESTIONS_PATH) -> list[dict[str, Any]]:

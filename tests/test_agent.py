@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy.exc import OperationalError
 
 from crypto_regime_copilot.agent import tools
-from crypto_regime_copilot.agent.analogs import PROFILE_COLUMNS, compute_analogs, summarize_outcomes
-from crypto_regime_copilot.agent.analysis import DISCLAIMER, expected_hunch, parse_hunch, run_grounded_analysis
+from crypto_regime_copilot.agent.analogs import PROFILE_COLUMNS, compute_analogs, read_precedent, summarize_outcomes
+from crypto_regime_copilot.agent.analysis import DISCLAIMER, run_grounded_analysis
 from crypto_regime_copilot.agent.context import cap_date
 from crypto_regime_copilot.agent.evaluation import (
     check_citations,
@@ -250,92 +250,95 @@ def test_summarize_outcomes_shares_and_median():
 # Grounded analysis
 
 
-def test_parse_hunch_rejects_a_high_confidence():
-    assert parse_hunch("### 4. Hunch\n**down** (confidence: low)\nText") == ("down", "low")
-    assert parse_hunch("### 4. Hunch\n**up** (confidence: high)\nText") is None
-    assert parse_hunch("No hunch here.") is None
-
-
-@pytest.mark.parametrize(
-    ("momentum", "precedent", "model", "hunch"),
-    [
-        ("up", "up", "up", ("up", "moderate")),
-        ("down", "up", "up", ("up", "low")),
-        ("down", "down", "not up", ("down", "moderate")),
-        ("down", "down", "up", ("down", "low")),
-        ("down", "up", "not up", ("sideways", "low")),
-    ],
-)
-def test_the_hunch_follows_from_the_sources(momentum, precedent, model, hunch):
-    call_log = [
-        {"result": {"momentum_points_to": momentum}},
-        {"result": {"precedent_points_to": precedent}},
-        {"result": {"model_points_to": model}},
-    ]
-
-    assert expected_hunch(call_log) == hunch
-
-
 def test_analysis_without_its_tools_is_refused():
-    client = FakeLLMClient(message("### 4. Hunch\n**up** (confidence: low)"))
+    client = FakeLLMClient(message("### 1. Current indicators\nText"))
 
     result = run_grounded_analysis("BTC-USD", CONTEXT, client, MODEL)
 
     assert result["stop_reason"] == "missing_required_tools"
+    assert result["evidence"] is None
 
 
-def play_analysis(monkeypatch, *answers):
-    """Run an analysis with fake tools whose sources disagree: the rule gives sideways and low."""
-    for spec in TOOL_REGISTRY.values():
-        result = {"status": "success", "momentum_points_to": "up", "precedent_points_to": "down", "model_points_to": "not up"}
-        monkeypatch.setitem(spec, "handler", lambda context, result=result, **kwargs: result)
+TOOL_RESULTS = {
+    "get_indicators": {"status": "success", "momentum_30d": "negative"},
+    "get_historical_analogs": {"status": "success", "precedent_reading": "mixed"},
+    "get_prediction": {"status": "success", "signal": "cash"},
+    "search_kb": {"status": "success", "chunks": []},
+}
+
+
+def play_analysis(monkeypatch, answer, results=TOOL_RESULTS):
+    """Run an analysis with fake tools that return fixed readings."""
+    for name, spec in TOOL_REGISTRY.items():
+        monkeypatch.setitem(spec, "handler", lambda context, result=results[name], **kwargs: result)
     arguments = {"asset": "BTC-USD", "as_of": None}
     client = FakeLLMClient(
         tool_call("get_indicators", arguments),
         tool_call("get_historical_analogs", arguments),
         tool_call("get_prediction", arguments),
         tool_call("search_kb", {"query": "limitations"}),
-        *[message(answer) for answer in answers],
+        message(answer),
     )
 
     return run_grounded_analysis("BTC-USD", CONTEXT, client, MODEL), client
 
 
-RIGHT_HUNCH = "### 4. Hunch\n**sideways** (confidence: low)"
-WRONG_HUNCH = "### 4. Hunch\n**up** (confidence: low)"
+SECTIONS = "### 1. Current indicators\nA\n\n### 2. Historical precedent\nB\n\n### 3. Model\nC"
 
 
-def test_analysis_adds_the_disclaimer_and_restores_the_rules(monkeypatch):
-    result, client = play_analysis(monkeypatch, RIGHT_HUNCH)
+def test_the_code_writes_the_evidence_summary_and_the_disclaimer(monkeypatch):
+    result, client = play_analysis(monkeypatch, SECTIONS)
+
+    summary = "Recent momentum is negative. Historical outcomes are mixed. The model signal is cash."
+    assert result["stop_reason"] == "end_turn"
+    assert result["answer"] == f"{SECTIONS}\n\n### 4. Evidence summary\n{summary}\n\n### 5. Disclaimer\n{DISCLAIMER}"
+    assert "### 3. Model" in client.calls[0]["input"][0]["content"]
+    assert "### 3. Model" not in result["history"][0]["content"]
+
+
+def test_what_the_llm_writes_after_its_sections_is_cut(monkeypatch):
+    answer = f"{SECTIONS}\n\n### 4. Hunch\nEverything points up.\n\nThis is not investment advice."
+
+    result, _ = play_analysis(monkeypatch, answer)
+
+    assert "points up" not in result["answer"]
+    assert result["answer"].count("not investment advice") == 1
+
+
+def test_an_unavailable_model_is_a_valid_answer(monkeypatch):
+    results = {**TOOL_RESULTS, "get_prediction": {"status": "no_data", "message": "No model"}}
+
+    result, _ = play_analysis(monkeypatch, SECTIONS, results)
 
     assert result["stop_reason"] == "end_turn"
-    assert result["hunch"] == ("sideways", "low")
-    assert result["answer"].endswith(DISCLAIMER)
-    assert "### 4. Hunch" in client.calls[0]["input"][0]["content"]
-    assert "### 4. Hunch" not in result["history"][0]["content"]
+    assert result["evidence"][2] == "The model signal is not available on this date."
 
 
-def test_the_code_writes_the_end_of_the_analysis(monkeypatch):
-    result, _ = play_analysis(monkeypatch, f"{RIGHT_HUNCH}\n\nMomentum, precedent and model all point up.")
+def test_a_failed_source_refuses_the_analysis(monkeypatch):
+    results = {**TOOL_RESULTS, "get_historical_analogs": {"status": "no_data", "message": "Not enough history"}}
 
-    assert "all point up" not in result["answer"]
-    assert "Where each source points: momentum: up, precedent: down, model: not up." in result["answer"]
+    result, _ = play_analysis(monkeypatch, SECTIONS, results)
 
-
-def test_a_wrong_hunch_is_corrected_once(monkeypatch):
-    result, client = play_analysis(monkeypatch, WRONG_HUNCH, RIGHT_HUNCH)
-
-    assert result["stop_reason"] == "end_turn"
-    assert result["hunch"] == ("sideways", "low")
-    assert len(result["call_log"]) == 4
-    # Four tool calls, the wrong answer and the corrected one
-    assert result["input_tokens"] == 600
+    assert result["stop_reason"] == "missing_required_tools"
 
 
-def test_a_hunch_that_stays_wrong_is_refused(monkeypatch):
-    result, _ = play_analysis(monkeypatch, WRONG_HUNCH)
+@pytest.mark.parametrize(
+    ("analogs", "reading"),
+    [
+        # Fewer up weeks than usual, but because there were more neutral ones, not more down ones
+        ({"down": 0.33, "neutral": 0.47, "up": 0.20}, "mixed"),
+        ({"down": 0.20, "neutral": 0.33, "up": 0.47}, "leans up"),
+        ({"down": 0.47, "neutral": 0.33, "up": 0.20}, "leans down"),
+        # More up weeks, but also more down weeks
+        ({"down": 0.40, "neutral": 0.13, "up": 0.47}, "mixed"),
+        # Up 9 points above the base rate: below the threshold
+        ({"down": 0.30, "neutral": 0.28, "up": 0.42}, "mixed"),
+    ],
+)
+def test_the_precedent_reading_is_symmetric(analogs, reading):
+    base_rate = {"down": 0.33, "neutral": 0.34, "up": 0.33}
 
-    assert result["stop_reason"] == "invalid_hunch"
+    assert read_precedent(analogs, base_rate) == reading
 
 
 # Checks of the evaluation

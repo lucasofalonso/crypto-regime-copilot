@@ -17,6 +17,11 @@ PROFILE_COLUMNS = ["return_30d", "volatility_30d", "drawdown_30d"]
 
 N_ANALOGS = 30
 
+# Smallest difference from the base rate, in share of weeks, that counts as a
+# lean. A choice made to keep small differences from reading as a direction:
+# it was not validated on data.
+LEAN_THRESHOLD = 0.10
+
 
 def standardize_profiles(profiles: pd.DataFrame) -> pd.DataFrame:
     """
@@ -65,6 +70,32 @@ def summarize_outcomes(future_returns: pd.Series, cutoffs: tuple[float, float]) 
     shares = regimes.value_counts(normalize=True)
 
     return {**{regime: float(shares[regime]) for regime in REGIMES}, "median_return": float(future_returns.median())}
+
+
+def read_precedent(analogs: dict[str, float], base_rate: dict[str, float], threshold: float = LEAN_THRESHOLD) -> str:
+    """
+    Read what followed the analogs, compared with what followed any day.
+
+    The rule is symmetric. Up weeks above the base rate are not enough to call
+    a lean: the down weeks must not grow too, or the analogs only had fewer
+    neutral weeks. The threshold is a choice, not something validated.
+
+    Args:
+        analogs: Shares of down, neutral and up weeks after the analogs.
+        base_rate: The same shares after every candidate day.
+        threshold: Smallest difference from the base rate that counts.
+
+    Returns:
+        "leans up", "leans down" or "mixed".
+    """
+    up = analogs["up"] - base_rate["up"]
+    down = analogs["down"] - base_rate["down"]
+    if up >= threshold and down <= 0:
+        return "leans up"
+    if down >= threshold and up <= 0:
+        return "leans down"
+
+    return "mixed"
 
 
 def compute_analogs(

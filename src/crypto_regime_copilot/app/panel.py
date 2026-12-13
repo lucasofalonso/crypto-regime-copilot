@@ -19,7 +19,6 @@ STOP_REASONS = {
     "end_turn": "the agent finished by itself",
     "max_tool_calls": "the budget of tool calls ended",
     "missing_required_tools": "a required tool was not used",
-    "invalid_hunch": "the hunch contradicts the tools",
 }
 
 # A failed check hides the analysis and shows one of these instead
@@ -27,9 +26,6 @@ ANALYSIS_WARNINGS = {
     "missing_required_tools": (
         "⚠️ The analysis was discarded: the agent did not use all its sources (indicators, precedent, model and "
         "notes) with success. The panel shows what it called. Try again."
-    ),
-    "invalid_hunch": (
-        "⚠️ The analysis was discarded: its conclusion does not follow from what the tools returned. Try again."
     ),
 }
 
@@ -70,11 +66,13 @@ def summarize_result(tool: str, result: dict[str, Any]) -> dict[str, Any]:
         }
 
     if tool == "get_historical_analogs":
-        after, base = result["after_the_analogs"], result["base_rate_all_days"]
+        if "next_7_days" not in result:
+            return {}
+        up = result["next_7_days"]["up_weeks"]
         return {
             "similar days": result["n_analogs"],
-            "up weeks after them": f"{after['up_weeks']} (all days: {base['up_weeks']})",
-            "median 7-day return": f"{after['median_7d_return']} (all days: {base['median_7d_return']})",
+            "up weeks after them": f"{up['analogs']} (all days: {up['base_rate']})",
+            "reading": result["precedent_reading"],
         }
 
     return {}

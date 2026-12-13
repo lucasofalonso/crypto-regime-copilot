@@ -16,12 +16,12 @@ from mlflow.exceptions import MlflowException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 
-from crypto_regime_copilot.agent.analogs import compute_analogs
+from crypto_regime_copilot.agent.analogs import LEAN_THRESHOLD, compute_analogs, read_precedent
 from crypto_regime_copilot.agent.context import AgentContext, cap_date
 from crypto_regime_copilot.features.market import INDICATOR_COLUMNS
 from crypto_regime_copilot.kb.search import vector_search
 from crypto_regime_copilot.market.queries import get_indicator_history, get_latest_indicators
-from crypto_regime_copilot.models.dataset import HORIZON_DAYS, VALIDATION_END
+from crypto_regime_copilot.models.dataset import HORIZON_DAYS, REGIMES, VALIDATION_END
 from crypto_regime_copilot.models.predict import predict_latest
 from crypto_regime_copilot.models.training import MODEL_NAME
 from crypto_regime_copilot.rag.context import STATUS_TEXTS, format_indicator
@@ -111,6 +111,14 @@ def search_kb(context: AgentContext, query: str) -> dict[str, Any]:
     }
 
 
+def describe_momentum(return_30d: float | None) -> str:
+    """Name the direction of the last 30 days."""
+    if return_30d is None:
+        return "not available"
+
+    return "positive" if return_30d > 0 else "negative"
+
+
 def get_indicators(context: AgentContext, asset: str, as_of: str | None) -> dict[str, Any]:
     """Read the stored indicators of the latest closed day up to the allowed date."""
     as_of_used = cap_date(as_of, context.as_of_cap)
@@ -118,16 +126,15 @@ def get_indicators(context: AgentContext, asset: str, as_of: str | None) -> dict
     if row is None:
         return no_data(asset, as_of, as_of_used, "No stored values up to this date: the series starts on 2018-01-01.")
 
-    growing = row["return_30d"] is not None and row["return_30d"] > 0
 
     return {
         "status": "success",
         "asset": asset,
         "date": row["date"].isoformat(),
         "indicator_version": row["indicator_version"],
-        # Which way each source points is decided in code, here and in the next
-        # tools: when the LLM had to deduce it, it read a "hold" signal as "not up"
-        "momentum_points_to": "up" if growing else "down",
+        # The readings are decided in code, here and in the next tools: when the
+        # LLM had to deduce them, it read a "hold" signal as "not up"
+        "momentum_30d": describe_momentum(row["return_30d"]),
         "as_of_requested": as_of,
         "as_of_used": as_of_used.isoformat(),
         "values": {name: format_indicator(name, row[name]) for name in INDICATOR_COLUMNS},
@@ -214,7 +221,6 @@ def get_prediction(context: AgentContext, asset: str, as_of: str | None) -> dict
         # Three decimals: with two, 0.496 would read 0.50 next to a "cash" signal
         "p_up": f"{prediction['p_up']:.3f}",
         "signal": "hold" if prediction["signal"] else "cash",
-        "model_points_to": "up" if prediction["signal"] else "not up",
         # The caveat about P(up) is part of the meaning: alone in its own field, the LLM sometimes left it out
         "signal_meaning": (
             "The model leans towards an up week." if prediction["signal"]
@@ -241,15 +247,15 @@ def get_historical_analogs(context: AgentContext, asset: str, as_of: str | None)
     if result is None:
         return no_data(asset, as_of, as_of_used, "Not enough history before this date to look for similar days.")
 
-    def format_outcomes(outcomes: dict[str, float]) -> dict[str, str]:
-        return {
-            "down_weeks": format_percent(outcomes["down"]),
-            "neutral_weeks": format_percent(outcomes["neutral"]),
-            "up_weeks": format_percent(outcomes["up"]),
-            "median_7d_return": format_percent(outcomes["median_return"]),
+    analogs, base_rate = result["analogs"], result["base_rate"]
+    weeks = {
+        f"{regime}_weeks": {
+            "analogs": format_percent(analogs[regime]),
+            "base_rate": format_percent(base_rate[regime]),
+            "difference": f"{100 * (analogs[regime] - base_rate[regime]):+.2f} percentage points",
         }
-
-    difference = 100 * (result["analogs"]["up"] - result["base_rate"]["up"])
+        for regime in REGIMES
+    }
 
     return {
         "status": "success",
@@ -261,10 +267,17 @@ def get_historical_analogs(context: AgentContext, asset: str, as_of: str | None)
         "n_analogs": len(result["analog_dates"]),
         "first_analog": result["analog_dates"][0].date().isoformat(),
         "last_analog": result["analog_dates"][-1].date().isoformat(),
-        "after_the_analogs": format_outcomes(result["analogs"]),
-        "base_rate_all_days": format_outcomes(result["base_rate"]),
-        "up_weeks_minus_base_rate": f"{difference:+.2f} percentage points",
-        "precedent_points_to": "up" if difference > 0 else "down",
+        # The analogs against the base rate: the share of weeks after every candidate day
+        "next_7_days": weeks,
+        "median_7d_return": {
+            "analogs": format_percent(analogs["median_return"]),
+            "base_rate": format_percent(base_rate["median_return"]),
+        },
+        "precedent_reading": read_precedent(analogs, base_rate),
+        "reading_rule": (
+            f"leans up: up weeks at least {LEAN_THRESHOLD:.0%} points above the base rate and down weeks not above it; "
+            "leans down: the mirror; otherwise mixed. The threshold is a choice, not validated."
+        ),
         "week_definition": f"down: 7-day return below {format_percent(cutoffs[0])}; up: above {format_percent(cutoffs[1])}",
         "caveat": ANALOGS_CAVEAT,
     }
